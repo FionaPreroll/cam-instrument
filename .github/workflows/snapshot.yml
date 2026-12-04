@@ -7,10 +7,15 @@ name: Snapshot release
 on:
   push:
     branches: [main]
+  # Pull requests that change the packaging build it without publishing.
+  pull_request:
+    paths:
+      - .github/workflows/snapshot.yml
+      - scripts/macos-bundle.sh
   workflow_dispatch:
 
 concurrency:
-  group: snapshot
+  group: snapshot-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -31,14 +36,22 @@ jobs:
           key: snapshot
 
       - name: Download ONNX Runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          name="onnxruntime-osx-arm64-${ORT_VERSION}"
-          if curl -fsSL -o ort.tgz "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${name}.tgz"; then
+          # Asset names vary between releases (arm64 or universal2), so
+          # pick the macOS archive from the release's asset list.
+          assets=$(gh api "repos/microsoft/onnxruntime/releases/tags/v${ORT_VERSION}" --jq '.assets[].name' || true)
+          file=$(printf '%s\n' "$assets" | grep -E "^onnxruntime-osx-(arm64|universal2)-${ORT_VERSION}\.tgz$" | head -1 || true)
+          if [[ -n "$file" ]] && curl -fsSL -o ort.tgz "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${file}"; then
             tar xzf ort.tgz
-            echo "ORT_DYLIB_PATH=$PWD/${name}/lib/libonnxruntime.dylib" >> "$GITHUB_ENV"
+            lib=$(find "$PWD/${file%.tgz}" -name 'libonnxruntime*.dylib' | sort | head -1)
+            echo "Using $lib"
+            echo "ORT_DYLIB_PATH=$lib" >> "$GITHUB_ENV"
           else
-            echo "::warning::ONNX Runtime ${ORT_VERSION} could not be downloaded; the app falls back to tract."
+            echo "Release assets:"; printf '%s\n' "$assets"
+            echo "::warning::ONNX Runtime ${ORT_VERSION} for macOS could not be downloaded; the app falls back to tract."
           fi
 
       - name: Build and package
@@ -98,6 +111,7 @@ jobs:
   publish:
     name: Publish
     needs: [macos, linux]
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: write
