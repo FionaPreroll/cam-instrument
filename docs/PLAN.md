@@ -425,7 +425,21 @@ Answered by Fiona on 4 December 2026:
 4. **MIDI:** One channel is enough. → Default one channel; MPE stays available as an option.
 5. **Several people:** Configurable. Until the first production test one person is enough; further people should be ignored, and the tracking must not be confused by additional hands or other objects. → Setting "Players" (default 1) with one-player filtering, see section 5.3.
 
-## 18. Sources
+## 18. Feedback from the first test
+
+Fiona tested the CI build on a MacBook Air M3 on 4 December 2026. Changes that followed:
+
+1. **Snapshot release:** every push to `main` replaces a `snapshot` pre-release with a macOS app (Apple Silicon) and a Linux binary, both with ONNX Runtime included (`.github/workflows/snapshot.yml`).
+2. **Strings being moved stay playable:** while one end is held, the string can be plucked with the other hand and sounds with its current note.
+3. **Fixed ends move less easily by accident.** Strumming used to move ends because the thumb came close to the index finger. Now:
+   * a pinch only starts when the fingertips meet (thumb tip closer to the index tip than to the side of the index finger), so a pick-like grip is no pinch;
+   * grabbing needs a deliberate pinch: it must start on the end (a pinch that slides onto it does not count), the hand must be calm (below 2.5 hand sizes/s), must not have plucked in the last 0.6 s, and the pinch must be held for 0.2 s (the end lights up while it is being grabbed);
+   * the grab radius is smaller (0.45 hand sizes), and "Lock string ends" turns moving off completely.
+4. **Removing strings:** hold a fist on the string, pull one end out of the picture, or push both ends together (the string turns red before it goes). In the interface: per-string "Remove", "Remove newest", "Undo removal"; keys Backspace (remove newest) and Z (undo).
+5. **Tracking at the image border:** the landmark crop now repeats edge pixels like MediaPipe does (it was black before, which lowers the hand score once the hand is partly outside); hands whose crop sticks out of the image are kept with a lower score; a lost hand is searched for at its predicted position for a few frames and comes back with the same id; the detector runs again right away. Dark images are brightened before inference, and the status panel shows the brightness so poor light is easy to spot. In a test that slides a hand out of the image, it now stays tracked until about 60 % of it is outside (54 % before).
+6. **Recording:** sound only (32-bit float WAV straight from the synthesizer) or video as rendered with sound (MP4). Video frames are copied from the GPU at a fixed rate and encoded by ffmpeg (VideoToolbox on the Mac); afterwards picture and sound are combined. Start and stop in the "Record" settings, with R, or with `--capture`.
+
+## 19. Sources
 
 * `ort`: https://docs.rs/crate/ort/latest
 * `nokhwa`: https://docs.rs/crate/nokhwa

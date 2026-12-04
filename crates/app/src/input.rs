@@ -22,6 +22,10 @@ pub struct InputStatus {
     pub inference_ms: f32,
     pub tracking_fps: f32,
     pub error: Option<String>,
+    /// Mean camera brightness 0..1.
+    pub light: f32,
+    /// Brightening applied for hand tracking (1 = none).
+    pub light_gain: f32,
 }
 
 pub struct HandInput {
@@ -41,6 +45,9 @@ pub struct HandInput {
 impl Drop for HandInput {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        // Close the channel first: a producer blocked on a full channel
+        // (nobody reads while the app shuts down) then wakes up and ends.
+        drop(std::mem::replace(&mut self.rx, crossbeam_channel::never()));
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
@@ -189,6 +196,7 @@ fn make_tracker(cfg: &crate::config::TrackingConfig) -> anyhow::Result<HandTrack
         single_player: players == 1,
         confirm_frames: 2,
         min_hand_size: 0.04,
+        low_light_boost: cfg.low_light_boost,
         lite,
         backend,
         ..Default::default()
@@ -245,6 +253,9 @@ fn vision_loop(
                         s.tracking_fps = fps;
                     }
                     s.error = None;
+                    let light = tracker.light();
+                    s.light = light.mean;
+                    s.light_gain = light.gain;
                 }
                 last_ts = frame.ts;
                 if tx.send(hands).is_err() {

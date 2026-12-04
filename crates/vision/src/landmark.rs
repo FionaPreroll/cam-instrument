@@ -3,7 +3,7 @@ use cam_core::{CameraFrame, NUM_LANDMARKS, lm};
 use glam::{Vec2, Vec3};
 
 use crate::backend::{BackendKind, Model, ModelKind};
-use crate::roi::{RotRect, normalize_angle, warp_to_tensor};
+use crate::roi::{Border, Levels, RotRect, normalize_angle, warp_to_tensor};
 
 /// Output of the landmark model for one ROI, in pixel coordinates.
 #[derive(Debug, Clone)]
@@ -81,9 +81,19 @@ impl LandmarkModel {
 
     /// Runs with `&self` so that several hands can be evaluated in parallel.
     pub fn run(&self, frame: &CameraFrame, roi: &RotRect) -> Result<LandmarkResult> {
+        self.run_with(frame, roi, &Levels::default())
+    }
+
+    /// Like [`Self::run`], with a brightness mapping for the crop.
+    pub fn run_with(
+        &self,
+        frame: &CameraFrame,
+        roi: &RotRect,
+        levels: &Levels,
+    ) -> Result<LandmarkResult> {
         let size = self.model.input_size();
         let mut buf = Vec::new();
-        warp_to_tensor(frame, roi, size, &mut buf);
+        warp_to_tensor(frame, roi, size, Border::Replicate, levels, &mut buf);
         let out = self.model.run(&buf)?;
         anyhow::ensure!(
             out.len() == 4,

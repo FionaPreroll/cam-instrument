@@ -13,6 +13,8 @@ pub struct Gfx {
     pub renderer: cam_render::Renderer,
     pub egui: egui_wgpu::Renderer,
     pub adapter_name: String,
+    /// The surface can be copied from (needed for video recording).
+    pub can_capture: bool,
 }
 
 impl Gfx {
@@ -58,6 +60,7 @@ impl Gfx {
             wgpu::PresentMode::AutoVsync
         };
         config.desired_maximum_frame_latency = 1;
+        let can_capture = caps.usages.contains(wgpu::TextureUsages::COPY_SRC);
         surface.configure(&device, &config);
 
         let renderer = cam_render::Renderer::new(
@@ -79,7 +82,25 @@ impl Gfx {
             renderer,
             egui,
             adapter_name,
+            can_capture,
         })
+    }
+
+    /// Allows copying rendered frames from the surface (video recording).
+    pub fn set_capture(&mut self, on: bool) -> bool {
+        if on && !self.can_capture {
+            return false;
+        }
+        let usage = if on {
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC
+        } else {
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+        };
+        if self.config.usage != usage {
+            self.config.usage = usage;
+            self.surface.configure(&self.device, &self.config);
+        }
+        true
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {

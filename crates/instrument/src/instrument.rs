@@ -69,6 +69,21 @@ pub struct InstrumentConfig {
     pub delete_hold: f32,
     /// Grab radius (hand sizes) for grabbing a string end point.
     pub grab_radius: f32,
+    /// A pinch must stay on a string end this long (s) before it grabs
+    /// it. Together with the other grab conditions this keeps fixed ends
+    /// from moving by accident, e.g. while strumming.
+    pub grab_hold: f32,
+    /// A hand moving faster than this (hand sizes/s) cannot grab an end.
+    pub grab_max_speed: f32,
+    /// No grabbing for this long (s) after the hand plucked a string.
+    pub grab_after_pluck: f32,
+    /// Fix all string ends: no grabbing and moving at all.
+    pub lock_strings: bool,
+    /// Releasing a dragged end this close (image heights) to the image
+    /// border, or losing the hand there, removes the string.
+    pub edge_remove_margin: f32,
+    /// How many removed strings can be restored.
+    pub undo_depth: usize,
     /// Stretching is cancelled after this many seconds without a hand.
     pub lost_timeout: f32,
     /// A resting open hand on a string damps it.
@@ -84,7 +99,13 @@ impl Default for InstrumentConfig {
             start_distance: 1.6,
             max_strings: 24,
             delete_hold: 0.8,
-            grab_radius: 0.6,
+            grab_radius: 0.45,
+            grab_hold: 0.2,
+            grab_max_speed: 2.5,
+            grab_after_pluck: 0.6,
+            lock_strings: false,
+            edge_remove_margin: 0.04,
+            undo_depth: 16,
             lost_timeout: 0.3,
             damping: true,
         }
@@ -147,6 +168,15 @@ enum End {
 struct Drag {
     string: StringId,
     end: End,
+    /// Last position of the dragged end.
+    pos: Vec2,
+}
+
+/// A pinch on a string end that has not been held long enough yet.
+#[derive(Debug, Clone, Copy)]
+struct PendingGrab {
+    drag: Drag,
+    since: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -177,6 +207,13 @@ pub struct Instrument {
     strings: StringSet,
     span: Option<Span>,
     drags: HashMap<HandId, Drag>,
+    pending: HashMap<HandId, PendingGrab>,
+    /// Hands whose current pinch may not grab anything (it started away
+    /// from an end, too fast, or right after plucking).
+    spent: HashSet<HandId>,
+    last_hand_pluck: HashMap<HandId, f64>,
+    removed: Vec<VString>,
+    aspect: f32,
     fingers: HashMap<(HandId, usize), Finger>,
     arms: HashMap<(HandId, usize, StringId), Arm>,
     delete: HashMap<HandId, (StringId, f64)>,
@@ -204,7 +241,9 @@ impl Instrument {
 
     /// Replaces all strings (e.g. after loading). Returns the matching events.
     pub fn set_strings(&mut self, set: StringSet) -> Vec<Event> {
+        let undo = std::mem::take(&mut self.removed);
         let mut ev = self.clear();
+        self.removed = undo;
         self.strings = set;
         for s in &mut self.strings.strings {
             s.retune(&self.config.pitch);
@@ -220,8 +259,11 @@ impl Instrument {
             .iter()
             .map(|s| Event::StringRemoved(s.id))
             .collect();
+        self.removed.extend(self.strings.strings.iter().copied());
+        self.trim_undo();
         self.strings.strings.clear();
         self.drags.clear();
+        self.pending.clear();
         self.arms.clear();
         self.delete.clear();
         self.damped.clear();
@@ -262,7 +304,9 @@ impl Instrument {
         self.drags.values().map(|d| d.string).collect()
     }
 
-    /// Deletion progress (0..1) per string.
+    /// Deletion progress (0..1) per string. Dragged strings that would be
+    /// removed on release (pushed together or pulled to the image border)
+    /// show 1.
     pub fn delete_progress(&self) -> Vec<(StringId, f32)> {
         self.delete
             .values()
@@ -272,7 +316,100 @@ impl Instrument {
                     ((self.last_ts - start) as f32 / self.config.delete_hold).clamp(0.0, 1.0),
                 )
             })
+            .chain(
+                self.drags
+                    .values()
+                    .filter(|d| self.drag_removes(d))
+                    .map(|d| (d.string, 1.0)),
+            )
             .collect()
+    }
+
+    /// Removes a string. It can be restored with [`Self::undo_remove`].
+    pub fn remove(&mut self, id: StringId) -> Vec<Event> {
+        let mut ev = Vec::new();
+        self.remove_into(id, &mut ev);
+        ev
+    }
+
+    /// Removes the most recently added string.
+    pub fn remove_newest(&mut self) -> Vec<Event> {
+        match self.strings.strings.iter().map(|s| s.id).max() {
+            Some(id) => self.remove(id),
+            None => Vec::new(),
+        }
+    }
+
+    /// Restores the most recently removed string.
+    pub fn undo_remove(&mut self) -> Vec<Event> {
+        let Some(mut s) = self.removed.pop() else {
+            return Vec::new();
+        };
+        if self.strings.get(s.id).is_some() {
+            s.id = self.strings.next_id.max(s.id + 1);
+        }
+        s.retune(&self.config.pitch);
+        self.strings.next_id = self.strings.next_id.max(s.id + 1);
+        self.strings.strings.push(s);
+        vec![Event::StringAdded(s)]
+    }
+
+    /// Number of removed strings that can be restored.
+    pub fn removed_count(&self) -> usize {
+        self.removed.len()
+    }
+
+    fn remove_into(&mut self, id: StringId, events: &mut Vec<Event>) {
+        if let Some(s) = self.strings.remove(id) {
+            self.drags.retain(|_, d| d.string != id);
+            self.pending.retain(|_, p| p.drag.string != id);
+            self.delete.retain(|_, (s, _)| *s != id);
+            self.removed.push(s);
+            self.trim_undo();
+            events.push(Event::StringRemoved(id));
+        }
+    }
+
+    fn trim_undo(&mut self) {
+        let max = self.config.undo_depth;
+        if self.removed.len() > max {
+            let n = self.removed.len() - max;
+            self.removed.drain(..n);
+        }
+    }
+
+    /// Grabs that are still being confirmed: (string, end point, progress 0..1).
+    pub fn grab_progress(&self) -> Vec<(StringId, Vec2, f32)> {
+        let hold = self.config.grab_hold.max(1e-3);
+        self.pending
+            .values()
+            .map(|p| {
+                (
+                    p.drag.string,
+                    p.drag.pos,
+                    ((self.last_ts - p.since) as f32 / hold).clamp(0.0, 1.0),
+                )
+            })
+            .collect()
+    }
+
+    /// Is `p` so close to the image border that a string end released
+    /// there is removed?
+    fn at_edge(&self, p: Vec2) -> bool {
+        let m = self.config.edge_remove_margin;
+        let w = if self.aspect > 0.0 {
+            self.aspect
+        } else {
+            f32::MAX
+        };
+        m > 0.0 && (p.x < m || p.y < m || p.x > w - m || p.y > 1.0 - m)
+    }
+
+    /// Would the dragged string be removed if it were released now?
+    fn drag_removes(&self, d: &Drag) -> bool {
+        self.strings
+            .get(d.string)
+            .is_some_and(|s| s.length() < self.config.min_length || self.at_edge(d.pos))
     }
 
     /// Processes a frame. `states` comes from gesture recognition for
@@ -280,12 +417,15 @@ impl Instrument {
     pub fn update(&mut self, frame: &HandFrame, states: &[HandState]) -> Vec<Event> {
         let now = frame.ts;
         self.last_ts = now;
+        if frame.aspect > 0.0 {
+            self.aspect = frame.aspect;
+        }
         let mut events = Vec::new();
         let state = |id: HandId| states.iter().find(|s| s.id == id);
 
         self.update_drags(frame, states, &mut events);
         self.update_span(frame, states, now, &mut events);
-        self.start_drags(states);
+        self.update_grabs(states, now);
         self.update_delete(states, now, &mut events);
         if self.config.damping {
             self.update_damping(states, now, &mut events);
@@ -361,10 +501,8 @@ impl Instrument {
         events: &mut Vec<Event>,
     ) {
         let cfg = &self.config.pluck;
+        // Strings that are being moved stay playable with their current note.
         for s in &self.strings.strings {
-            if self.drags.values().any(|d| d.string == s.id) {
-                continue;
-            }
             let arm = self.arms.entry((hand, finger, s.id)).or_insert(Arm {
                 armed: true,
                 last_pluck: f64::MIN,
@@ -393,6 +531,7 @@ impl Instrument {
                 continue;
             }
             *last_hand = now;
+            self.last_hand_pluck.insert(hand, now);
             let speed = vel.dot(s.normal()).abs() / size.max(1e-4);
             events.push(Event::Pluck(PluckEvent {
                 string: s.id,
@@ -429,12 +568,12 @@ impl Instrument {
 
     fn update_drags(&mut self, frame: &HandFrame, states: &[HandState], events: &mut Vec<Event>) {
         let pitch = self.config.pitch;
-        let min_len = self.config.min_length;
         let mut ended = Vec::new();
-        for (hand, drag) in &self.drags {
+        for (hand, drag) in self.drags.iter_mut() {
             let st = states.iter().find(|s| s.id == *hand);
             match st {
                 Some(st) if st.pinching && frame.hand(*hand).is_some() => {
+                    drag.pos = st.pinch_point;
                     if let Some(s) = self.strings.get_mut(drag.string) {
                         match drag.end {
                             End::A => s.a = st.pinch_point,
@@ -447,34 +586,70 @@ impl Instrument {
             }
         }
         for hand in ended {
-            let Some(drag) = self.drags.remove(&hand) else {
+            let Some(drag) = self.drags.get(&hand).copied() else {
                 continue;
             };
+            let remove = self.drag_removes(&drag);
+            self.drags.remove(&hand);
             self.suppress_until.insert(hand, frame.ts + 0.25);
-            if let Some(s) = self.strings.get(drag.string).copied() {
-                if s.length() < min_len {
-                    self.strings.remove(s.id);
-                    events.push(Event::StringRemoved(s.id));
-                } else {
-                    events.push(Event::StringChanged(s));
-                }
+            if remove {
+                self.remove_into(drag.string, events);
+            } else if let Some(s) = self.strings.get(drag.string).copied() {
+                events.push(Event::StringChanged(s));
             }
         }
     }
 
-    fn start_drags(&mut self, states: &[HandState]) {
+    /// Grabbing a string end needs a deliberate pinch: it has to start on
+    /// the end (not slide onto it), the hand has to be calm, must not have
+    /// plucked just before, and the pinch has to be held for a moment.
+    fn update_grabs(&mut self, states: &[HandState], now: f64) {
+        let cfg = self.config.clone();
         for st in states {
-            if !st.pinch_started || self.drags.contains_key(&st.id) {
+            let id = st.id;
+            let in_span = self.span.as_ref().is_some_and(|s| s.h1 == id || s.h2 == id);
+            if self.drags.contains_key(&id) || in_span {
+                self.pending.remove(&id);
                 continue;
             }
-            if self
-                .span
-                .as_ref()
-                .is_some_and(|s| s.h1 == st.id || s.h2 == st.id)
-            {
+            if !st.pinching {
+                self.pending.remove(&id);
+                self.spent.remove(&id);
                 continue;
             }
-            let radius = self.config.grab_radius * st.size;
+            if cfg.lock_strings || self.spent.contains(&id) {
+                self.pending.remove(&id);
+                continue;
+            }
+            let radius = cfg.grab_radius * st.size;
+            if let Some(p) = self.pending.get(&id).copied() {
+                let end = self.strings.get(p.drag.string).map(|s| match p.drag.end {
+                    End::A => s.a,
+                    End::B => s.b,
+                });
+                let ok = end.is_some_and(|e| e.distance(st.pinch_point) < radius * 1.3)
+                    && st.speed <= cfg.grab_max_speed * 1.5;
+                if !ok {
+                    self.pending.remove(&id);
+                    self.spent.insert(id);
+                } else if (now - p.since) as f32 >= cfg.grab_hold {
+                    self.pending.remove(&id);
+                    if !self.drags.values().any(|d| d.string == p.drag.string) {
+                        self.drags.insert(id, p.drag);
+                    }
+                }
+                continue;
+            }
+            // Only a pinch that just started can begin a grab.
+            let fresh = st.pinch_started || st.pinch_age < 0.1;
+            let plucked = self
+                .last_hand_pluck
+                .get(&id)
+                .is_some_and(|t| (now - t) < cfg.grab_after_pluck as f64);
+            if !fresh || plucked || st.speed > cfg.grab_max_speed {
+                self.spent.insert(id);
+                continue;
+            }
             let mut best: Option<(f32, Drag)> = None;
             for s in &self.strings.strings {
                 if self.drags.values().any(|d| d.string == s.id) {
@@ -483,14 +658,34 @@ impl Instrument {
                 for (end, p) in [(End::A, s.a), (End::B, s.b)] {
                     let d = p.distance(st.pinch_point);
                     if d < radius && best.is_none_or(|(bd, _)| d < bd) {
-                        best = Some((d, Drag { string: s.id, end }));
+                        best = Some((
+                            d,
+                            Drag {
+                                string: s.id,
+                                end,
+                                pos: p,
+                            },
+                        ));
                     }
                 }
             }
-            if let Some((_, drag)) = best {
-                self.drags.insert(st.id, drag);
+            match best {
+                Some((_, drag)) if cfg.grab_hold <= 0.0 => {
+                    self.drags.insert(id, drag);
+                }
+                Some((_, drag)) => {
+                    self.pending.insert(id, PendingGrab { drag, since: now });
+                }
+                None => {
+                    self.spent.insert(id);
+                }
             }
         }
+        self.pending
+            .retain(|id, _| states.iter().any(|s| s.id == *id));
+        self.spent.retain(|id| states.iter().any(|s| s.id == *id));
+        self.last_hand_pluck
+            .retain(|_, t| now - *t < cfg.grab_after_pluck as f64 + 1.0);
     }
 
     fn update_span(
@@ -591,9 +786,7 @@ impl Instrument {
             if (now - entry.1) as f32 >= self.config.delete_hold {
                 self.delete.remove(&st.id);
                 keep.remove(&st.id);
-                if self.strings.remove(target).is_some() {
-                    events.push(Event::StringRemoved(target));
-                }
+                self.remove_into(target, events);
             }
         }
         self.delete.retain(|h, _| keep.contains(h));

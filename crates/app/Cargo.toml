@@ -33,5 +33,6 @@ egui-winit.workspace = true
 pollster.workspace = true
 crossbeam-channel.workspace = true
 directories.workspace = true
+chrono.workspace = true
 notify.workspace = true
 clap.workspace = true

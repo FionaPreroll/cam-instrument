@@ -22,6 +22,7 @@ use winit::window::{Fullscreen, Window, WindowId};
 use crate::config::{AppConfig, config_dir};
 use crate::gfx::Gfx;
 use crate::input::HandInput;
+use crate::record::{Finished, RecordMode, Recording};
 use crate::themes::ThemeLibrary;
 use crate::ui;
 
@@ -77,6 +78,14 @@ pub struct App {
     pub toast: Option<(String, f64)>,
     strings_dirty: bool,
     last_loop: u64,
+    pub recording: Option<Recording>,
+    finishing: Vec<crossbeam_channel::Receiver<anyhow::Result<Finished>>>,
+    pub last_recording: Option<std::path::PathBuf>,
+    /// Start recording as soon as the window is up.
+    pub capture_on_start: bool,
+    /// Quit after this many seconds.
+    pub quit_after: Option<f64>,
+    started: f64,
 }
 
 impl App {
@@ -137,6 +146,12 @@ impl App {
             toast: None,
             strings_dirty: false,
             last_loop: 0,
+            recording: None,
+            finishing: Vec::new(),
+            last_recording: None,
+            capture_on_start: false,
+            quit_after: None,
+            started: cam_core::time::now(),
         };
         app.start_audio();
         app.start_midi();
@@ -251,6 +266,117 @@ impl App {
         let ev = self.instrument.clear();
         for e in ev {
             self.handle_event(e);
+        }
+    }
+
+    /// Starts or stops recording (mode from the settings).
+    pub fn toggle_recording(&mut self) {
+        if self.recording.is_some() {
+            self.stop_recording();
+        } else {
+            self.start_recording();
+        }
+    }
+
+    pub fn start_recording(&mut self) {
+        if self.recording.is_some() {
+            return;
+        }
+        let cfg = self.config.record.clone();
+        let mut surface = None;
+        if cfg.mode == RecordMode::Video {
+            let Some(gfx) = self.gfx.as_mut() else {
+                return;
+            };
+            if !gfx.set_capture(true) {
+                self.notify("Cannot record video: this graphics driver cannot copy frames");
+                return;
+            }
+            surface = Some((gfx.config.width, gfx.config.height, gfx.config.format));
+        }
+        let now = cam_core::time::now();
+        match Recording::start(&cfg, now, self.audio.as_ref(), surface) {
+            Ok(r) => {
+                let what = match (r.mode, r.has_sound()) {
+                    (RecordMode::Audio, _) => "Recording sound",
+                    (RecordMode::Video, true) => "Recording video with sound",
+                    (RecordMode::Video, false) => "Recording video (built-in sound is off)",
+                };
+                self.notify(format!("{what} (R to stop)"));
+                self.recording = Some(r);
+            }
+            Err(e) => {
+                if let Some(g) = self.gfx.as_mut() {
+                    g.set_capture(false);
+                }
+                self.notify(format!("Cannot record: {e:#}"));
+            }
+        }
+    }
+
+    pub fn stop_recording(&mut self) {
+        let Some(r) = self.recording.take() else {
+            return;
+        };
+        let video = r.mode == RecordMode::Video;
+        let rx = r.stop(self.gfx.as_ref().map(|g| &g.device));
+        if let Some(g) = self.gfx.as_mut() {
+            g.set_capture(false);
+        }
+        self.finishing.push(rx);
+        self.notify(if video {
+            "Recording stopped, finishing the video …"
+        } else {
+            "Recording stopped"
+        });
+    }
+
+    /// Reports recordings that have been written completely.
+    fn poll_recordings(&mut self) {
+        let mut done = Vec::new();
+        self.finishing.retain(|rx| match rx.try_recv() {
+            Ok(r) => {
+                done.push(r);
+                false
+            }
+            Err(crossbeam_channel::TryRecvError::Empty) => true,
+            Err(_) => false,
+        });
+        for r in done {
+            match r {
+                Ok(f) => {
+                    self.notify(format!("Saved {:.0} s: {}", f.seconds, f.path.display()));
+                    self.last_recording = Some(f.path);
+                }
+                Err(e) => self.notify(format!("Recording failed: {e:#}")),
+            }
+        }
+        let failed = self.recording.as_ref().and_then(|r| r.error());
+        if let Some(e) = failed {
+            self.stop_recording();
+            self.notify(format!("Recording failed: {e}"));
+        }
+    }
+
+    /// Remove the most recently added string.
+    pub fn remove_newest(&mut self) {
+        let ev = self.instrument.remove_newest();
+        if ev.is_empty() {
+            self.notify("No strings to remove");
+        } else {
+            self.apply_events(ev);
+            self.notify("String removed (Z to undo)");
+        }
+    }
+
+    /// Bring back the most recently removed string.
+    pub fn undo_remove(&mut self) {
+        let ev = self.instrument.undo_remove();
+        if ev.is_empty() {
+            self.notify("Nothing to undo");
+        } else {
+            self.apply_events(ev);
+            self.notify("String restored");
         }
     }
 
@@ -410,6 +536,8 @@ impl App {
         let preview = self.instrument.preview();
         let deflections = self.instrument.deflections().to_vec();
         let dragged = self.instrument.dragged();
+        let grabbing = self.instrument.grab_progress();
+        let hovered = self.ui.hovered_string;
         let deleting = self.instrument.delete_progress();
         let mut strings: Vec<StringVisual> = self
             .instrument
@@ -437,7 +565,15 @@ impl App {
                     last_pluck: pl.map(|p| p.time).unwrap_or(0.0),
                     pluck_t: pl.map(|p| p.t).unwrap_or(0.5),
                     push,
-                    highlight: if dragged.contains(&s.id) { 1.0 } else { 0.0 },
+                    highlight: if dragged.contains(&s.id) || hovered == Some(s.id) {
+                        1.0
+                    } else {
+                        grabbing
+                            .iter()
+                            .filter(|(id, ..)| *id == s.id)
+                            .map(|(.., p)| p * 0.6)
+                            .fold(0.0, f32::max)
+                    },
                     delete: deleting
                         .iter()
                         .find(|(id, _)| *id == s.id)
@@ -526,6 +662,7 @@ impl App {
         }
         self.save_strings_if_dirty();
         self.themes.poll_reload();
+        self.poll_recordings();
 
         let scene = self.build_scene(now as f32, dt);
         let (Some(window), Some(_)) = (self.window.clone(), self.gfx.as_ref()) else {
@@ -599,6 +736,19 @@ impl App {
             &theme,
             dt,
         );
+        // Video recording: copy the frame, either the scene alone or
+        // together with the user interface drawn below.
+        let overlays = self.config.record.include_overlays;
+        let copy = match &mut self.recording {
+            Some(r) => {
+                r.poll(&gfx.device);
+                r.frame_due(&gfx.device, now, gfx.config.width, gfx.config.height)
+            }
+            None => None,
+        };
+        if let (Some(req), Some(r), false) = (&copy, &mut self.recording, overlays) {
+            r.record_copy(req, &mut encoder, &frame.texture);
+        }
 
         let screen = egui_wgpu::ScreenDescriptor {
             size_in_pixels: [gfx.config.width, gfx.config.height],
@@ -631,14 +781,31 @@ impl App {
             gfx.egui.free_texture(id);
         }
         textures.clear();
+        if let (Some(req), Some(r), true) = (&copy, &mut self.recording, overlays) {
+            r.record_copy(req, &mut encoder, &frame.texture);
+        }
         gfx.queue
             .submit(extra.into_iter().chain(std::iter::once(encoder.finish())));
+        if let Some(r) = &mut self.recording {
+            r.after_submit();
+        }
         window.pre_present_notify();
         gfx.queue.present(frame);
         window.request_redraw();
     }
 
     pub fn shutdown(&mut self) {
+        if self.recording.is_some() {
+            self.stop_recording();
+        }
+        // Let recordings finish writing (encoding can take a moment).
+        for rx in std::mem::take(&mut self.finishing) {
+            match rx.recv_timeout(std::time::Duration::from_secs(30)) {
+                Ok(Ok(f)) => tracing::info!("Recording saved: {}", f.path.display()),
+                Ok(Err(e)) => tracing::warn!("Recording failed: {e:#}"),
+                Err(_) => tracing::warn!("Recording did not finish in time"),
+            }
+        }
         if let Some(m) = &mut self.midi {
             m.all_notes_off();
         }
@@ -658,6 +825,7 @@ impl App {
             Key::Named(NamedKey::Tab) | Key::Named(NamedKey::F1) => {
                 self.show_settings = !self.show_settings
             }
+            Key::Named(NamedKey::Backspace) | Key::Named(NamedKey::Delete) => self.remove_newest(),
             Key::Named(NamedKey::Escape) => {
                 if self.show_settings {
                     self.show_settings = false;
@@ -679,8 +847,10 @@ impl App {
                 }
                 "c" | "C" => {
                     self.clear_strings();
-                    self.notify("All strings removed");
+                    self.notify("All strings removed (Z to undo one by one)");
                 }
+                "z" | "Z" => self.undo_remove(),
+                "r" | "R" => self.toggle_recording(),
                 "s" | "S" => self.config.visual.show_skeleton = !self.config.visual.show_skeleton,
                 "h" | "H" => self.config.visual.show_status = !self.config.visual.show_status,
                 "t" | "T" => {
@@ -757,6 +927,9 @@ impl ApplicationHandler for App {
         if self.input.is_none() {
             self.start_input();
         }
+        if std::mem::take(&mut self.capture_on_start) {
+            self.start_recording();
+        }
         window.request_redraw();
     }
 
@@ -782,7 +955,16 @@ impl ApplicationHandler for App {
             {
                 self.on_key(event_loop, &event.logical_key);
             }
-            WindowEvent::RedrawRequested => self.redraw(),
+            WindowEvent::RedrawRequested => {
+                self.redraw();
+                if self
+                    .quit_after
+                    .is_some_and(|q| cam_core::time::now() - self.started > q)
+                {
+                    self.shutdown();
+                    event_loop.exit();
+                }
+            }
             _ => {}
         }
     }

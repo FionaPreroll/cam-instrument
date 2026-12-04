@@ -43,6 +43,7 @@ pollster = "1.0"
 crossbeam-channel = "0.5"
 parking_lot = "0.13"
 directories = "6.0"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 notify = "9.0"
 clap = { version = "4.6", features = ["derive"] }
 fastrand = "2"

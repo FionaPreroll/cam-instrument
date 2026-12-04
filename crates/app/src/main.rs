@@ -6,6 +6,7 @@ mod config;
 mod demo;
 mod gfx;
 mod input;
+mod record;
 mod themes;
 mod ui;
 
@@ -29,14 +30,20 @@ struct Args {
     #[arg(long, conflicts_with_all = ["replay", "image"])]
     demo: bool,
     /// Play back a recording (JSON Lines) instead of the camera.
-    #[arg(long, value_name = "DATEI", conflicts_with = "image")]
+    #[arg(long, value_name = "FILE", conflicts_with = "image")]
     replay: Option<PathBuf>,
     /// Use a still image instead of the camera (for testing).
-    #[arg(long, value_name = "BILD")]
+    #[arg(long, value_name = "IMAGE")]
     image: Option<PathBuf>,
-    /// Record detected hands to a file (for --replay).
-    #[arg(long, value_name = "DATEI")]
+    /// Record detected hand movements to a file (for --replay).
+    #[arg(long, value_name = "FILE")]
     record: Option<PathBuf>,
+    /// Start recording sound or video right away (see the Record settings).
+    #[arg(long, value_name = "WHAT", value_parser = ["audio", "video"])]
+    capture: Option<String>,
+    /// Quit after this many seconds (stops a running recording).
+    #[arg(long, value_name = "SECONDS")]
+    quit_after: Option<f64>,
     /// Camera index (see --list).
     #[arg(long)]
     camera: Option<u32>,
@@ -44,13 +51,13 @@ struct Args {
     #[arg(long)]
     theme: Option<String>,
     /// MIDI output: off, virtual or the name of an existing port.
-    #[arg(long, value_name = "ZIEL")]
+    #[arg(long, value_name = "TARGET")]
     midi: Option<String>,
     /// Turn off the built-in sound (MIDI only).
     #[arg(long)]
     no_audio: bool,
     /// Load strings from this file.
-    #[arg(long, value_name = "DATEI")]
+    #[arg(long, value_name = "FILE")]
     strings: Option<PathBuf>,
     /// Use tract only (without ONNX Runtime).
     #[arg(long)]
@@ -103,6 +110,11 @@ fn main() -> Result<()> {
     if args.lite {
         config.tracking.model = ModelChoice::Lite;
     }
+    match args.capture.as_deref() {
+        Some("audio") => config.record.mode = crate::record::RecordMode::Audio,
+        Some("video") => config.record.mode = crate::record::RecordMode::Video,
+        _ => {}
+    }
     let mode = if args.demo {
         InputMode::Demo
     } else if let Some(p) = args.replay {
@@ -121,6 +133,8 @@ fn main() -> Result<()> {
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut app = App::new(config, mode, args.record, strings);
     app.show_settings = args.settings;
+    app.capture_on_start = args.capture.is_some();
+    app.quit_after = args.quit_after;
     event_loop.run_app(&mut app)?;
     Ok(())
 }

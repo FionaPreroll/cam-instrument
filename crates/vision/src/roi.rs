@@ -96,23 +96,149 @@ pub fn normalize_angle(a: f32) -> f32 {
     a
 }
 
+/// How pixels outside the camera image are filled when cropping.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Border {
+    /// Black, as MediaPipe does for palm detection (letterbox).
+    Zero,
+    /// Repeat the nearest edge pixel, as MediaPipe does for the landmark
+    /// crop. With black borders the landmark model loses hands that are
+    /// partly outside the image much earlier.
+    Replicate,
+}
+
+/// Brightness mapping applied while cropping (lookup table per 8-bit
+/// value, result 0..1). Used to brighten dark camera images.
+#[derive(Debug, Clone)]
+pub struct Levels {
+    lut: [f32; 256],
+    /// Black point that is mapped to 0.
+    pub black: f32,
+    /// Gain applied after the black point (1 = unchanged).
+    pub gain: f32,
+}
+
+impl Default for Levels {
+    fn default() -> Self {
+        Levels::new(0.0, 1.0)
+    }
+}
+
+impl Levels {
+    pub fn new(black: f32, gain: f32) -> Levels {
+        let mut lut = [0.0; 256];
+        for (i, v) in lut.iter_mut().enumerate() {
+            *v = ((i as f32 - black) * gain / 255.0).clamp(0.0, 1.0);
+        }
+        Levels { lut, black, gain }
+    }
+
+    pub fn is_identity(&self) -> bool {
+        self.black == 0.0 && self.gain == 1.0
+    }
+}
+
+/// Brightness statistics of a frame (8-bit luma, sampled sparsely).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct LightStats {
+    pub mean: f32,
+    /// 2nd percentile.
+    pub low: f32,
+    /// 98th percentile.
+    pub high: f32,
+}
+
+impl LightStats {
+    pub fn measure(frame: &CameraFrame) -> LightStats {
+        let (w, h) = (frame.width as usize, frame.height as usize);
+        if w == 0 || h == 0 {
+            return LightStats::default();
+        }
+        let mut hist = [0u32; 256];
+        let step = 8;
+        let mut n = 0u32;
+        let mut sum = 0u64;
+        for y in (0..h).step_by(step) {
+            for x in (0..w).step_by(step) {
+                let i = (y * w + x) * 4;
+                let px = &frame.rgba[i..i + 3];
+                let l = (px[0] as u32 * 77 + px[1] as u32 * 150 + px[2] as u32 * 29) >> 8;
+                hist[l as usize] += 1;
+                sum += l as u64;
+                n += 1;
+            }
+        }
+        let pct = |q: f32| {
+            let target = (n as f32 * q) as u32;
+            let mut acc = 0;
+            for (i, c) in hist.iter().enumerate() {
+                acc += c;
+                if acc > target {
+                    return i as f32;
+                }
+            }
+            255.0
+        };
+        LightStats {
+            mean: sum as f32 / n.max(1) as f32,
+            low: pct(0.02),
+            high: pct(0.98),
+        }
+    }
+
+    /// Black point and gain that stretch a dark image towards the full
+    /// range. Bright images are left alone (gain 1).
+    pub fn boost(&self, max_gain: f32) -> (f32, f32) {
+        if self.high >= 215.0 {
+            return (0.0, 1.0);
+        }
+        let black = self.low * 0.5;
+        let gain = (235.0 / (self.high - black).max(1.0)).clamp(1.0, max_gain.max(1.0));
+        if gain < 1.1 {
+            (0.0, 1.0)
+        } else {
+            (black, gain)
+        }
+    }
+}
+
 /// Crops `rect` from the image and writes it, bilinearly interpolated,
 /// as an NHWC float tensor (values 0..1) of size `size`×`size` into `out`.
-/// Areas outside the image become black.
-pub fn warp_to_tensor(frame: &CameraFrame, rect: &RotRect, size: usize, out: &mut Vec<f32>) {
+pub fn warp_to_tensor(
+    frame: &CameraFrame,
+    rect: &RotRect,
+    size: usize,
+    border: Border,
+    levels: &Levels,
+    out: &mut Vec<f32>,
+) {
     out.clear();
     out.resize(size * size * 3, 0.0);
     let w = frame.width as i32;
     let h = frame.height as i32;
+    if w == 0 || h == 0 {
+        return;
+    }
     let src = &frame.rgba;
+    let lut = &levels.lut;
     let inv = 1.0 / size as f32;
     let (s, c) = rect.rotation.sin_cos();
     let px = |x: i32, y: i32| -> [f32; 3] {
-        if x < 0 || y < 0 || x >= w || y >= h {
-            return [0.0; 3];
-        }
+        let (x, y) = match border {
+            Border::Zero => {
+                if x < 0 || y < 0 || x >= w || y >= h {
+                    return [0.0; 3];
+                }
+                (x, y)
+            }
+            Border::Replicate => (x.clamp(0, w - 1), y.clamp(0, h - 1)),
+        };
         let i = ((y * w + x) * 4) as usize;
-        [src[i] as f32, src[i + 1] as f32, src[i + 2] as f32]
+        [
+            lut[src[i] as usize],
+            lut[src[i + 1] as usize],
+            lut[src[i + 2] as usize],
+        ]
     };
     for v in 0..size {
         let ly = ((v as f32 + 0.5) * inv - 0.5) * rect.h;
@@ -133,10 +259,21 @@ pub fn warp_to_tensor(frame: &CameraFrame, rect: &RotRect, size: usize, out: &mu
             for ch in 0..3 {
                 let top = p00[ch] + (p10[ch] - p00[ch]) * fx;
                 let bot = p01[ch] + (p11[ch] - p01[ch]) * fx;
-                out[o + ch] = (top + (bot - top) * fy) * (1.0 / 255.0);
+                out[o + ch] = top + (bot - top) * fy;
             }
         }
     }
+}
+
+/// How far (as a fraction of its size) a rectangle sticks out of the image.
+pub fn outside_fraction(rect: &RotRect, width: f32, height: f32) -> f32 {
+    let (mn, mx) = rect.aabb();
+    let size = (mx - mn).max(Vec2::splat(1.0));
+    let over = Vec2::new(
+        (-mn.x).max(0.0) + (mx.x - width).max(0.0),
+        (-mn.y).max(0.0) + (mx.y - height).max(0.0),
+    );
+    (over / size).max_element()
 }
 
 #[cfg(test)]
@@ -183,8 +320,39 @@ mod tests {
             rotation: 0.0,
         };
         let mut out = Vec::new();
-        warp_to_tensor(&f, &r, 4, &mut out);
+        warp_to_tensor(&f, &r, 4, Border::Zero, &Levels::default(), &mut out);
         assert!((out[(2 * 4 + 1) * 3] - 1.0).abs() < 1e-5);
         assert!(out[(4 + 1) * 3].abs() < 1e-5);
+    }
+
+    #[test]
+    fn replicate_border_repeats_edge_pixels() {
+        let f = CameraFrame::solid(4, 4, [255, 255, 255, 255]);
+        // Twice as large as the image: half of the crop lies outside.
+        let r = RotRect {
+            center: Vec2::new(2.0, 2.0),
+            w: 8.0,
+            h: 8.0,
+            rotation: 0.0,
+        };
+        let mut out = Vec::new();
+        warp_to_tensor(&f, &r, 4, Border::Zero, &Levels::default(), &mut out);
+        assert!(out[0].abs() < 1e-5, "corner outside the image is black");
+        warp_to_tensor(&f, &r, 4, Border::Replicate, &Levels::default(), &mut out);
+        assert!((out[0] - 1.0).abs() < 1e-5, "corner repeats the edge");
+        assert!(outside_fraction(&r, 4.0, 4.0) > 0.4);
+    }
+
+    #[test]
+    fn dark_images_are_brightened() {
+        let dark = CameraFrame::solid(64, 64, [40, 40, 40, 255]);
+        let stats = LightStats::measure(&dark);
+        assert!((stats.mean - 40.0).abs() < 1.5);
+        let (black, gain) = stats.boost(3.0);
+        assert!(gain > 1.5, "gain {gain}");
+        let levels = Levels::new(black, gain);
+        assert!(levels.lut[40] > 40.0 / 255.0 * 1.4);
+        let bright = CameraFrame::solid(64, 64, [230, 230, 230, 255]);
+        assert_eq!(LightStats::measure(&bright).boost(3.0), (0.0, 1.0));
     }
 }

@@ -4,7 +4,7 @@ use glam::Vec2;
 
 use crate::anchors::{Anchor, palm_anchors};
 use crate::backend::{BackendKind, Model, ModelKind};
-use crate::roi::{RotRect, iou, normalize_angle, warp_to_tensor};
+use crate::roi::{Border, Levels, RotRect, iou, normalize_angle, warp_to_tensor};
 
 /// A detected palm in pixel coordinates.
 #[derive(Debug, Clone)]
@@ -65,6 +65,15 @@ impl PalmDetector {
     }
 
     pub fn detect(&mut self, frame: &CameraFrame) -> Result<Vec<PalmDetection>> {
+        self.detect_with(frame, &Levels::default())
+    }
+
+    /// Like [`Self::detect`], with a brightness mapping for the input.
+    pub fn detect_with(
+        &mut self,
+        frame: &CameraFrame,
+        levels: &Levels,
+    ) -> Result<Vec<PalmDetection>> {
         let size = self.model.input_size();
         let side = frame.width.max(frame.height) as f32;
         // Letterbox: fit the whole image into a square.
@@ -74,7 +83,7 @@ impl PalmDetector {
             h: side,
             rotation: 0.0,
         };
-        warp_to_tensor(frame, &letterbox, size, &mut self.buf);
+        warp_to_tensor(frame, &letterbox, size, Border::Zero, levels, &mut self.buf);
         let out = self.model.run(&self.buf)?;
         let (regs, scores) = if out[0].len() > out[1].len() {
             (&out[0], &out[1])

@@ -4,6 +4,7 @@ use anyhow::{Context, Result, anyhow};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, FromSample, SampleFormat, SizedSample, StreamConfig, SupportedBufferSize};
 
+use crate::capture::{AudioRecording, Tap, TapWriter, tap};
 use crate::engine::{Command, Engine, Meters};
 
 /// Running audio output. Must stay on the thread that created it.
@@ -11,6 +12,7 @@ pub struct AudioOutput {
     _stream: cpal::Stream,
     tx: rtrb::Producer<Command>,
     meters: Arc<Meters>,
+    tap: Arc<Tap>,
     pub sample_rate: u32,
     pub buffer_frames: Option<u32>,
     pub device_name: String,
@@ -42,20 +44,22 @@ impl AudioOutput {
             sample_rate: supported.sample_rate(),
             buffer_size,
         };
-        let attempt = |config: &StreamConfig| -> Result<(cpal::Stream, rtrb::Producer<Command>, Arc<Meters>)> {
+        type Started = (cpal::Stream, rtrb::Producer<Command>, Arc<Meters>, Arc<Tap>);
+        let attempt = |config: &StreamConfig| -> Result<Started> {
             let (engine, tx) = Engine::with_queue(config.sample_rate as f32);
             let meters = engine.meters();
+            let (tap, tw) = tap(config.sample_rate);
             let stream = match sample_format {
-                SampleFormat::F32 => build::<f32>(&device, config, engine),
-                SampleFormat::I16 => build::<i16>(&device, config, engine),
-                SampleFormat::I32 => build::<i32>(&device, config, engine),
-                SampleFormat::U16 => build::<u16>(&device, config, engine),
+                SampleFormat::F32 => build::<f32>(&device, config, engine, tw),
+                SampleFormat::I16 => build::<i16>(&device, config, engine, tw),
+                SampleFormat::I32 => build::<i32>(&device, config, engine, tw),
+                SampleFormat::U16 => build::<u16>(&device, config, engine, tw),
                 other => Err(anyhow!("unsupported sample format {other:?}")),
             }?;
-            Ok((stream, tx, meters))
+            Ok((stream, tx, meters, tap))
         };
-        let (stream, tx, meters, config) = match attempt(&config) {
-            Ok((s, t, m)) => (s, t, m, config),
+        let ((stream, tx, meters, tap), config) = match attempt(&config) {
+            Ok(started) => (started, config),
             Err(e) => {
                 // Some devices reject fixed buffer sizes: retry with the default.
                 tracing::warn!("audio with fixed buffer size failed ({e:#}), trying default");
@@ -63,8 +67,7 @@ impl AudioOutput {
                     buffer_size: BufferSize::Default,
                     ..config
                 };
-                let (s, t, m) = attempt(&config)?;
-                (s, t, m, config)
+                (attempt(&config)?, config)
             }
         };
         stream.play().context("audio stream failed to start")?;
@@ -77,6 +80,7 @@ impl AudioOutput {
             _stream: stream,
             tx,
             meters,
+            tap,
             sample_rate,
             buffer_frames: match config.buffer_size {
                 BufferSize::Fixed(n) => Some(n),
@@ -95,12 +99,19 @@ impl AudioOutput {
     pub fn meters(&self) -> &Arc<Meters> {
         &self.meters
     }
+
+    /// Starts recording everything this output plays (stereo, 32-bit float
+    /// WAV at the device sample rate).
+    pub fn record(&self, path: &std::path::Path) -> Result<AudioRecording> {
+        AudioRecording::start(self.tap.clone(), self.sample_rate, path)
+    }
 }
 
 fn build<T>(
     device: &cpal::Device,
     config: &StreamConfig,
     mut engine: Engine,
+    mut tap: TapWriter,
 ) -> Result<cpal::Stream>
 where
     T: SizedSample + FromSample<f32>,
@@ -116,6 +127,7 @@ where
             }
             let buf = &mut scratch[..data.len()];
             engine.render(buf, channels);
+            tap.push(buf, channels);
             for (d, s) in data.iter_mut().zip(buf.iter()) {
                 *d = T::from_sample(*s);
             }

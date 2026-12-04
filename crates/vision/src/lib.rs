@@ -22,5 +22,5 @@ pub use backend::{BackendKind, Model, ModelKind};
 pub use filter::{HandSmoother, OneEuro, OneEuroParams};
 pub use landmark::{LandmarkModel, LandmarkResult};
 pub use palm::{PalmDetection, PalmDetector};
-pub use roi::RotRect;
-pub use tracker::{HandTracker, TrackerConfig};
+pub use roi::{Border, Levels, LightStats, RotRect};
+pub use tracker::{HandTracker, LightInfo, TrackerConfig};

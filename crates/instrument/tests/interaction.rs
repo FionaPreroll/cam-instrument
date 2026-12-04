@@ -232,13 +232,7 @@ fn pinching_an_endpoint_moves_it_and_retunes() {
     let before = sim.inst.strings().strings[0];
     // Right hand grabs end point b and pulls it inwards.
     let mut events = Vec::new();
-    for i in 0..4 {
-        events.extend(
-            sim.step(&[right()
-                .with_pinch_at(Vec2::new(1.2, 0.5))
-                .with_pinch(i as f32 / 3.0)]),
-        );
-    }
+    grab(&mut sim, &mut events, Vec2::new(1.2, 0.5));
     for i in 0..=10 {
         let x = 1.2 - 0.4 * i as f32 / 10.0;
         events.extend(sim.step(&[right().with_pinch_at(Vec2::new(x, 0.5)).with_pinch(1.0)]));
@@ -251,6 +245,165 @@ fn pinching_an_endpoint_moves_it_and_retunes() {
     assert!(after.note.midi > before.note.midi);
     assert!(events.iter().any(|e| matches!(e, Event::StringChanged(_))));
     assert!(plucks(&events).is_empty());
+}
+
+/// The right hand pinches at `p` and holds still long enough to grab.
+fn grab(sim: &mut Sim, events: &mut Vec<Event>, p: Vec2) {
+    for i in 0..4 {
+        events.extend(sim.step(&[right().with_pinch_at(p).with_pinch(i as f32 / 3.0)]));
+    }
+    for _ in 0..8 {
+        events.extend(sim.step(&[right().with_pinch_at(p).with_pinch(1.0)]));
+    }
+}
+
+/// Drags with the right hand from `from` to `to`, then releases there.
+fn drag(sim: &mut Sim, from: Vec2, to: Vec2) -> Vec<Event> {
+    let mut events = Vec::new();
+    grab(sim, &mut events, from);
+    for i in 0..=10 {
+        let p = from.lerp(to, i as f32 / 10.0);
+        events.extend(sim.step(&[right().with_pinch_at(p).with_pinch(1.0)]));
+    }
+    for i in 0..4 {
+        let k = 1.0 - i as f32 / 3.0;
+        events.extend(sim.step(&[right().with_pinch_at(to).with_pinch(k)]));
+    }
+    events
+}
+
+#[test]
+fn quick_pinch_while_moving_does_not_grab() {
+    // A hand that sweeps over a string end (as when strumming) and
+    // happens to close thumb and index finger does not move the end.
+    let mut sim = Sim::new();
+    span(&mut sim, Vec2::new(0.4, 0.5), Vec2::new(1.2, 0.5));
+    let before = sim.inst.strings().strings[0];
+    let mut events = Vec::new();
+    for i in 0..=12 {
+        let y = 0.3 + 0.4 * i as f32 / 12.0;
+        let pinch = if (4..9).contains(&i) { 1.0 } else { 0.0 };
+        events.extend(sim.step(&[right().with_pinch_at(Vec2::new(1.2, y)).with_pinch(pinch)]));
+    }
+    assert_eq!(sim.inst.strings().strings[0], before, "{events:?}");
+}
+
+#[test]
+fn pinch_sliding_onto_an_end_does_not_grab() {
+    let mut sim = Sim::new();
+    span(&mut sim, Vec2::new(0.4, 0.5), Vec2::new(1.2, 0.5));
+    let before = sim.inst.strings().strings[0];
+    let mut events = Vec::new();
+    // Pinch away from the string, then move slowly onto the end and hold.
+    grab(&mut sim, &mut events, Vec2::new(1.2, 0.2));
+    for i in 0..=20 {
+        let y = 0.2 + 0.3 * i as f32 / 20.0;
+        events.extend(sim.step(&[right().with_pinch_at(Vec2::new(1.2, y)).with_pinch(1.0)]));
+    }
+    for _ in 0..10 {
+        events.extend(sim.step(&[right().with_pinch_at(Vec2::new(1.1, 0.5)).with_pinch(1.0)]));
+    }
+    assert_eq!(sim.inst.strings().strings[0], before);
+}
+
+#[test]
+fn no_grab_right_after_plucking() {
+    let mut sim = Sim::new();
+    span(&mut sim, Vec2::new(0.4, 0.5), Vec2::new(1.2, 0.5));
+    let before = sim.inst.strings().strings[0];
+    swipe(&mut sim, Vec2::new(1.1, 0.3), Vec2::new(1.1, 0.3), 4);
+    let p = plucks(&swipe(
+        &mut sim,
+        Vec2::new(1.1, 0.3),
+        Vec2::new(1.1, 0.6),
+        4,
+    ));
+    assert_eq!(p.len(), 1);
+    let mut events = Vec::new();
+    grab(&mut sim, &mut events, Vec2::new(1.2, 0.5));
+    for i in 0..=5 {
+        let x = 1.2 - 0.2 * i as f32 / 5.0;
+        events.extend(sim.step(&[right().with_pinch_at(Vec2::new(x, 0.5)).with_pinch(1.0)]));
+    }
+    assert_eq!(sim.inst.strings().strings[0], before);
+}
+
+#[test]
+fn locked_strings_cannot_be_moved() {
+    let mut sim = Sim::new();
+    sim.inst.config.lock_strings = true;
+    span(&mut sim, Vec2::new(0.4, 0.5), Vec2::new(1.2, 0.5));
+    let before = sim.inst.strings().strings[0];
+    drag(&mut sim, Vec2::new(1.2, 0.5), Vec2::new(0.9, 0.5));
+    assert_eq!(sim.inst.strings().strings[0], before);
+}
+
+#[test]
+fn string_being_moved_can_be_plucked_with_its_current_note() {
+    let mut sim = Sim::new();
+    span(&mut sim, Vec2::new(0.4, 0.5), Vec2::new(1.2, 0.5));
+    let mut events = Vec::new();
+    grab(&mut sim, &mut events, Vec2::new(1.2, 0.5));
+    // Pull end b in to 0.9 and keep holding it.
+    let held = right().with_pinch_at(Vec2::new(0.9, 0.5)).with_pinch(1.0);
+    for i in 0..=6 {
+        let x = 1.2 - 0.3 * i as f32 / 6.0;
+        sim.step(&[right().with_pinch_at(Vec2::new(x, 0.5)).with_pinch(1.0)]);
+    }
+    assert_eq!(sim.inst.dragged().len(), 1);
+    // The left index finger plucks the string while it is held.
+    let pointer = left().with_curl([1.0, 0.0, 1.0, 1.0, 1.0]);
+    let mut p = Vec::new();
+    for i in 0..=8 {
+        let y = 0.35 + 0.3 * i as f32 / 8.0;
+        let ev = sim.step(&[held, pointer.with_index_tip_at(Vec2::new(0.65, y))]);
+        p.extend(plucks(&ev));
+    }
+    assert_eq!(p.len(), 1, "{p:?}");
+    let s = sim.inst.strings().strings[0];
+    assert_eq!(p[0].note, sim.inst.config.pitch.note_for_length(0.5));
+    assert_eq!(p[0].note, s.note);
+}
+
+#[test]
+fn pulling_an_end_out_of_the_image_removes_the_string() {
+    let mut sim = Sim::new();
+    span(&mut sim, Vec2::new(0.4, 0.5), Vec2::new(1.2, 0.5));
+    let events = drag(
+        &mut sim,
+        Vec2::new(1.2, 0.5),
+        Vec2::new(16.0 / 9.0 - 0.01, 0.5),
+    );
+    assert!(
+        events.iter().any(|e| matches!(e, Event::StringRemoved(_))),
+        "{events:?}"
+    );
+    assert!(sim.inst.strings().strings.is_empty());
+    // Undo brings it back.
+    let ev = sim.inst.undo_remove();
+    assert!(matches!(ev[..], [Event::StringAdded(_)]));
+    assert_eq!(sim.inst.strings().strings.len(), 1);
+}
+
+#[test]
+fn pushing_the_ends_together_removes_the_string() {
+    let mut sim = Sim::new();
+    span(&mut sim, Vec2::new(0.6, 0.5), Vec2::new(1.0, 0.5));
+    drag(&mut sim, Vec2::new(1.0, 0.5), Vec2::new(0.62, 0.5));
+    assert!(sim.inst.strings().strings.is_empty());
+}
+
+#[test]
+fn remove_newest_and_undo() {
+    let mut sim = Sim::new();
+    span(&mut sim, Vec2::new(0.4, 0.4), Vec2::new(1.2, 0.4));
+    span(&mut sim, Vec2::new(0.4, 0.6), Vec2::new(1.0, 0.6));
+    let newest = sim.inst.strings().strings[1];
+    sim.inst.remove_newest();
+    assert_eq!(sim.inst.strings().strings.len(), 1);
+    sim.inst.undo_remove();
+    assert!(sim.inst.strings().strings.contains(&newest));
+    assert_eq!(sim.inst.removed_count(), 0);
 }
 
 #[test]
