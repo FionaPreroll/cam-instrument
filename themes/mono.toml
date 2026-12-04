@@ -1,0 +1,38 @@
+# Zurückhaltend und sparsam: kein Bloom, wenige Partikel. Gut für schwächere Rechner.
+name = "Mono"
+
+[background]
+color = "#101010"
+tint = "#000000"
+tint_amount = 0.0
+brightness = 0.8
+desaturate = 1.0
+vignette = 0.2
+
+[strings]
+colors = ["#ffffff", "#d0d0d0"]
+width = 0.0025
+glow = 0.008
+intensity = 1.0
+
+[skeleton]
+left = "#a0a0a0"
+right = "#e0e0e0"
+pinch = "#ffffff"
+joint_radius = 0.0045
+bone_width = 0.0014
+glow = 0.0
+intensity = 0.9
+
+[particles]
+colors = ["#ffffff"]
+lifetime = 0.6
+gravity = 0.6
+amount = 0.25
+size = 0.003
+
+[bloom]
+threshold = 10.0
+knee = 0.1
+intensity = 0.0
+radius = 1.0

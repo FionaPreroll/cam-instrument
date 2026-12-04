@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/vision", "crates/gesture", "crates/instrument", "crates/audio", "crates/midi"]
+members = ["crates/core", "crates/vision", "crates/gesture", "crates/instrument", "crates/audio", "crates/midi", "crates/render"]
 
 [workspace.package]
 version = "0.1.0"
