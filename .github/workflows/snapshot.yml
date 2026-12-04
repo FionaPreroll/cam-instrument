@@ -36,21 +36,27 @@ jobs:
           key: snapshot
 
       - name: Download ONNX Runtime
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # Asset names vary between releases (arm64 or universal2), so
-          # pick the macOS archive from the release's asset list.
-          assets=$(gh api "repos/microsoft/onnxruntime/releases/tags/v${ORT_VERSION}" --jq '.assets[].name' || true)
-          file=$(printf '%s\n' "$assets" | grep -E "^onnxruntime-osx-(arm64|universal2)-${ORT_VERSION}\.tgz$" | head -1 || true)
-          if [[ -n "$file" ]] && curl -fsSL -o ort.tgz "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${file}"; then
+          # The archive name differs between releases (arm64 or universal2).
+          # The workflow token cannot list another repository's release
+          # assets, so try the known names.
+          base="https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}"
+          found=""
+          for arch in arm64 universal2; do
+            file="onnxruntime-osx-${arch}-${ORT_VERSION}.tgz"
+            if curl -fsSL -o ort.tgz "${base}/${file}"; then
+              found="$file"
+              break
+            fi
+            echo "not available: ${file}"
+          done
+          if [[ -n "$found" ]]; then
             tar xzf ort.tgz
-            lib=$(find "$PWD/${file%.tgz}" -name 'libonnxruntime*.dylib' | sort | head -1)
+            lib=$(find "$PWD/${found%.tgz}" -name 'libonnxruntime*.dylib' | sort | head -1)
             echo "Using $lib"
             echo "ORT_DYLIB_PATH=$lib" >> "$GITHUB_ENV"
           else
-            echo "Release assets:"; printf '%s\n' "$assets"
             echo "::warning::ONNX Runtime ${ORT_VERSION} for macOS could not be downloaded; the app falls back to tract."
           fi
 
