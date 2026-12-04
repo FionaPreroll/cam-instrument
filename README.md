@@ -1,44 +1,53 @@
 # cam-instrument
 
-Ein Saiteninstrument in Rust für macOS und Linux: Mit beiden Händen spannst du Saiten in die Luft, die dann im Kamerabild schweben, und zupfst sie mit den Fingern. Wie stark du zupfst, bestimmt Lautstärke und Klangfarbe, wie bei einer Akustikgitarre. Der Klang kommt aus einem eingebauten Saiten-Synthesizer und geht auf Wunsch per MIDI an Bitwig, FL Studio oder jede andere DAW.
+A string instrument in Rust for macOS and Linux: stretch strings in mid-air with both hands, where they then float in the camera image, and pluck them with your fingers. How hard you pluck sets loudness and timbre, as on an acoustic guitar. The sound comes from a built-in string synthesizer and, if you like, goes out via MIDI to Bitwig, FL Studio or any other DAW.
 
-![Demo im Farbschema Aurora](docs/vorschau.png)
+![Demo with the Aurora theme](docs/preview.png)
 
-## Funktionen
+## Features
 
-* Handtracking mit der Webcam für bis zu vier Hände, 21 Gelenkpunkte pro Hand, sichtbar als leuchtendes Skelett
-* Gestenerkennung: Pinch, offene Hand, Faust, Zeigen, Daumen hoch
-* Saite spannen: Mit beiden Händen nah beieinander pinchen und auseinanderziehen. Beim Loslassen bleibt die Saite an dieser Stelle hängen. Kürzere Saiten klingen höher.
-* Zupfen mit Zeige- und Mittelfinger (einstellbar). Die Geschwindigkeit bestimmt Lautstärke und Helligkeit, die Stelle auf der Saite den Klangcharakter (nah am Ende eher hell und dünn, in der Mitte warm und rund).
-* Mehrere Saiten gleichzeitig, auch mit beiden Händen und als Strumming über alle Saiten
-* Saiten umhängen (Ende mit Pinch greifen und ziehen), löschen (Faust auf die Saite halten), abdämpfen (ruhige offene Hand auf die Saite legen)
-* Eingebauter Klang: erweitertes Karplus-Strong mit Gitarrenkorpus und Hall
-* MIDI-Ausgang mit Velocity, Notenlänge, Helligkeit als CC 74, optional MPE mit Feinstimmung per Pitch Bend
-* Grafik mit wgpu: Bloom, GPU-Partikel beim Zupfen, schwingende Saiten, fünf Farbschemata und eigene Farbschemata als TOML-Datei, die beim Speichern sofort übernommen werden
-* Einstellungsfenster für Optik, Stimmung (Grundton, Tonleiter), Spielgefühl (Anschlag kalibrieren), Klang, MIDI, Saiten und Tracking
-* Demo-Modus ohne Kamera sowie Aufnahme und Wiedergabe von Handbewegungen
+* Webcam hand tracking with 21 joints per hand, shown as a glowing skeleton
+* One-player mode by default: hands of other people and hand-like objects are ignored (up to two players can be enabled)
+* Gesture recognition: pinch, open hand, fist, point, thumbs up
+* Stretch a string: pinch with both hands close together and pull them apart. On release, the string stays where it is. Shorter strings sound higher.
+* Pluck with the index and middle finger (configurable). Speed sets loudness and brightness, the position on the string sets the character (bright and thin near the ends, warm and round in the middle).
+* Several strings at once, with both hands, and strumming across all strings
+* Move strings (grab an end with a pinch and drag), delete them (hold a fist on the string), damp them (rest an open hand on the string)
+* Sounds good out of the box: strings snap to E minor pentatonic from E2 to E5, so every combination is consonant. Root note, scale and range are configurable.
+* Built-in sound: extended Karplus-Strong with guitar body and reverb
+* MIDI output on one channel with velocity, note length and brightness as CC 74; MPE with fine tuning via pitch bend as an option
+* Graphics with wgpu: bloom, GPU particles when plucking, vibrating strings, five themes and custom themes as TOML files that are applied as soon as they are saved
+* Settings window for visuals, tuning (root note, scale), playing feel (pluck calibration), sound, MIDI, strings and tracking
+* Demo mode without a camera, plus recording and playback of hand movements
+
+## Supported hardware
+
+* macOS on Apple Silicon (tested target: MacBook Air M3 to M5 with the built-in camera). ONNX Runtime uses CoreML.
+* Linux with a Vulkan-capable GPU (e.g. Radeon RX 6500 XT) and a V4L2 webcam (e.g. Logitech C270 or a ThinkPad built-in camera).
+
+The camera runs at 1280×720 and 30 fps by default; a higher frame rate can be requested in the settings if the camera supports it.
 
 ## Installation
 
-Du brauchst [Rust](https://rustup.rs) 1.88 oder neuer.
+You need [Rust](https://rustup.rs) 1.88 or newer.
 
 ### macOS
 
 ```sh
-brew install onnxruntime   # empfohlen: schnelles Handtracking, nutzt CoreML
+brew install onnxruntime   # recommended: fast hand tracking with CoreML
 git clone https://github.com/FionaPreroll/cam-instrument
 cd cam-instrument
 cargo run --release
 ```
 
-Beim ersten Start fragt macOS nach der Kamera-Berechtigung (für das Terminal, aus dem du startest). Für eine eigenständige App mit eigener Berechtigung:
+On first start, macOS asks for camera permission (for the terminal you start it from). For a standalone app with its own permission:
 
 ```sh
 scripts/macos-bundle.sh
 open target/release/cam-instrument.app
 ```
 
-Das Skript packt eine vorhandene ONNX Runtime gleich mit in die App.
+The script bundles an installed ONNX Runtime into the app. CI also builds the app bundle as a downloadable artifact.
 
 ### Linux
 
@@ -50,88 +59,88 @@ cd cam-instrument
 cargo run --release
 ```
 
-Dein Benutzer muss die Kamera lesen dürfen (meist Gruppe `video`). Für schnelles Handtracking ONNX Runtime 1.20 oder neuer installieren, zum Beispiel aus den [GitHub-Releases](https://github.com/microsoft/onnxruntime/releases) (Datei `libonnxruntime.so` nach `/usr/local/lib` kopieren) oder per `pip install onnxruntime` und dann:
+Your user must be allowed to read the camera (usually group `video`). For fast hand tracking, install ONNX Runtime 1.20 or newer, for example from the [GitHub releases](https://github.com/microsoft/onnxruntime/releases) (copy `libonnxruntime.so` to `/usr/local/lib`) or with `pip install onnxruntime` and then:
 
 ```sh
 export ORT_DYLIB_PATH=$(python3 -c "import onnxruntime, os, glob; print(glob.glob(os.path.dirname(onnxruntime.__file__) + '/capi/libonnxruntime.so*')[0])")
 ```
 
-### Ohne ONNX Runtime
+### Without ONNX Runtime
 
-Das Programm läuft auch ohne ONNX Runtime. Es rechnet dann mit [tract](https://github.com/sonos/tract) in reinem Rust und wählt automatisch das leichtere Handmodell. Das ist etwas langsamer und ungenauer, reicht aber zum Spielen. In der Statuszeile oben links steht, welches Rechenwerk läuft.
+The program also runs without ONNX Runtime. It then uses [tract](https://github.com/sonos/tract) in pure Rust and automatically picks the lighter hand model. That is somewhat slower and less accurate but good enough to play. The status panel in the top left shows which inference engine is running.
 
-## Bedienung
+## How to play
 
-| Geste | Wirkung |
+| Gesture | Effect |
 | --- | --- |
-| Beide Hände nah beieinander pinchen, auseinanderziehen, loslassen | Neue Saite spannen |
-| Finger schnell durch eine Saite bewegen | Zupfen (schneller ist lauter und heller) |
-| Ein Saitenende mit Pinch greifen und ziehen | Saite umhängen und neu stimmen |
-| Faust etwa eine Sekunde auf eine Saite halten | Saite löschen |
-| Offene Hand ruhig auf eine Saite legen | Saite abdämpfen |
-| Daumen hoch etwa eine Sekunde halten | Einstellungen öffnen oder schließen |
+| Pinch with both hands close together, pull apart, release | Stretch a new string |
+| Move a finger quickly through a string | Pluck (faster is louder and brighter) |
+| Grab a string end with a pinch and drag | Move the string and retune it |
+| Hold a fist on a string for about a second | Delete the string |
+| Rest an open hand calmly on a string | Damp the string |
+| Hold thumbs up for about a second | Open or close the settings |
 
-| Taste | Wirkung |
+| Key | Effect |
 | --- | --- |
-| Tab oder F1 | Einstellungen |
-| F | Vollbild |
-| C | Alle Saiten löschen |
-| T | Nächstes Farbschema |
-| S | Hand-Skelett ein/aus |
-| H | Statuszeile ein/aus |
-| Esc oder Q | Beenden |
+| Tab or F1 | Settings |
+| F | Fullscreen |
+| C | Clear all strings |
+| T | Next theme |
+| S | Hand skeleton on/off |
+| H | Status panel on/off |
+| Esc or Q | Quit |
 
-Die Saiten werden beim Beenden gespeichert und beim nächsten Start wiederhergestellt.
+Strings are saved on exit and restored on the next start.
 
-### Kommandozeile
+### Command line
 
 ```sh
-cam-instrument --demo                    # ohne Kamera ausprobieren
-cam-instrument --list                    # Kameras und MIDI-Ports anzeigen
+cam-instrument --demo                    # try it without a camera
+cam-instrument --list                    # list cameras and MIDI ports
 cam-instrument --camera 1 --theme Aurora
-cam-instrument --midi "IAC" --no-audio   # nur MIDI an einen vorhandenen Port
-cam-instrument --record spiel.jsonl      # Handbewegungen aufnehmen
-cam-instrument --replay spiel.jsonl      # und wiedergeben
-cam-instrument --help                    # alle Optionen
+cam-instrument --midi "IAC" --no-audio   # MIDI only, to an existing port
+cam-instrument --record session.jsonl    # record hand movements
+cam-instrument --replay session.jsonl    # and play them back
+cam-instrument --help                    # all options
 ```
 
-## Mit der DAW verbinden
+## Connecting a DAW
 
-Standardmäßig legt cam-instrument einen virtuellen MIDI-Ausgang namens „cam-instrument“ an. In den Einstellungen unter MIDI kannst du stattdessen einen vorhandenen Port wählen, den Kanal ändern oder MPE einschalten. Wer nur über die DAW spielen will, schaltet unter Klang den eingebauten Klang aus (oder startet mit `--no-audio`).
+By default cam-instrument creates a virtual MIDI output called "cam-instrument" and sends everything on channel 1. In the settings under MIDI you can choose an existing port instead, change the channel or enable MPE. To play only through your DAW, turn off the built-in sound under Sound (or start with `--no-audio`).
 
-**Bitwig Studio (macOS und Linux):** Settings, Controllers, „Add Controller“, „Generic“, „MIDI Keyboard“ und als Eingang „cam-instrument“ wählen. Dann auf einer Instrumentenspur spielen. Für MPE den Controller „MPE Keyboard“ nehmen und in cam-instrument MPE einschalten.
+**Bitwig Studio (macOS and Linux):** Settings, Controllers, "Add Controller", "Generic", "MIDI Keyboard", and choose "cam-instrument" as the input. Then play on an instrument track. For MPE use the "MPE Keyboard" controller and enable MPE in cam-instrument.
 
-**FL Studio (macOS):** FL Studio sieht virtuelle Ports anderer Programme nicht immer. Sicherer ist der IAC-Treiber:
+**FL Studio (macOS):** FL Studio does not always see virtual ports of other programs. The IAC driver is more reliable:
 
-1. Programm „Audio-MIDI-Setup“ öffnen, Fenster, MIDI-Studio einblenden, „IAC-Treiber“ doppelklicken und „Gerät ist online“ anhaken.
-2. In cam-instrument unter MIDI „Vorhandener Port“ und den IAC-Bus wählen (oder `--midi IAC`).
-3. In FL Studio unter Options, MIDI Settings den IAC-Eingang aktivieren und einem Kanal zuweisen.
+1. Open "Audio MIDI Setup", Window, Show MIDI Studio, double-click "IAC Driver" and tick "Device is online".
+2. In cam-instrument choose "Existing port" and the IAC bus under MIDI (or start with `--midi IAC`).
+3. In FL Studio enable the IAC input under Options, MIDI Settings and assign it to a channel.
 
-**Andere DAWs (Ableton Live, Reaper, Logic):** Den Port „cam-instrument“ (oder den IAC-Bus) als MIDI-Eingang aktivieren.
+**Other DAWs (Ableton Live, Reaper, Logic):** Enable the "cam-instrument" port (or the IAC bus) as a MIDI input.
 
-## Eigene Farbschemata
+## Custom themes
 
-In den Einstellungen unter Optik lassen sich alle Farben, Bloom, Partikel und der Kamerahintergrund live verändern. „Als eigenes Farbschema speichern“ legt eine TOML-Datei im Ordner für eigene Farbschemata ab (`cam-instrument --list` zeigt ihn an, unter Linux meist `~/.config/cam-instrument/themes`, unter macOS `~/Library/Application Support/de.cam-instrument.cam-instrument/themes`). Änderungen an diesen Dateien werden beim Speichern sofort übernommen. Die mitgelieferten Schemata in [themes/](themes/) zeigen alle Felder.
+In the settings under Visuals all colors, bloom, particles and the camera background can be changed live. "Save as custom theme" writes a TOML file to the folder for custom themes (`cam-instrument --list` shows it; on Linux usually `~/.config/cam-instrument/themes`, on macOS `~/Library/Application Support/de.cam-instrument.cam-instrument/themes`). Changes to these files are applied as soon as they are saved. The built-in themes in [themes/](themes/) show all fields.
 
-## Entwicklung
+## Development
 
 ```sh
-cargo test --workspace                           # alle Tests
-cargo run --release -p cam-vision --example bench   # Geschwindigkeit des Handtrackings
-cargo run -p cam-render --example snapshot       # Szene ohne Fenster als PNG rendern
-cargo run -p cam-audio --example demo_wav        # Klangbeispiel als WAV
+cargo test --workspace                              # all tests
+cargo run --release -p cam-vision --example bench   # hand tracking speed
+cargo run -p cam-render --example snapshot          # render a scene to PNG without a window
+cargo run -p cam-audio --example demo_wav           # sound example as WAV
 ```
 
-| Crate | Aufgabe |
+| Crate | Purpose |
 | --- | --- |
-| `cam-core` | Gemeinsame Typen (Hände, Kamerabilder, Zeit, Aufnahmen) |
-| `cam-capture` | Kamera über nokhwa (AVFoundation, V4L2), Standbilder |
-| `cam-vision` | MediaPipe-Hands-Pipeline mit ONNX Runtime oder tract, Glättung |
-| `cam-gesture` | Gestenerkennung mit Hysterese |
-| `cam-instrument` | Saiten spannen, greifen, löschen, Zupf-Erkennung, Tonhöhe |
-| `cam-audio` | Saiten-Synthese, Korpus, Hall, Ausgabe über cpal |
-| `cam-midi` | MIDI-Ausgang über midir, Notenlängen, MPE |
-| `cam-render` | wgpu-Renderer mit Bloom, Partikeln und Farbschemata |
-| `cam-app` | Programm mit Fenster, Einstellungen und Demo-Modus |
+| `cam-core` | Shared types (hands, camera frames, time, recordings) |
+| `cam-capture` | Camera via nokhwa (AVFoundation, V4L2), still images |
+| `cam-vision` | MediaPipe Hands pipeline with ONNX Runtime or tract, one-player filtering, smoothing |
+| `cam-gesture` | Gesture recognition with hysteresis |
+| `cam-instrument` | Stretching, grabbing, deleting strings, pluck detection, pitch |
+| `cam-audio` | String synthesis, body, reverb, output via cpal |
+| `cam-midi` | MIDI output via midir, note lengths, MPE |
+| `cam-render` | wgpu renderer with bloom, particles and themes |
+| `cam-app` | The program with window, settings and demo mode |
 
-Der ausführliche Architektur- und Umsetzungsplan steht in [docs/PLAN.md](docs/PLAN.md). Hinweise zu den mitgelieferten Modellen und Testbildern stehen in [NOTICE.md](NOTICE.md).
+The detailed architecture and implementation plan is in [docs/PLAN.md](docs/PLAN.md). Notes on the bundled models and test images are in [NOTICE.md](NOTICE.md).

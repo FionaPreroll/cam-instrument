@@ -9,25 +9,25 @@ use crate::geometry::{project_t, segment_distance, segment_intersection, signed_
 use crate::pitch::{Note, PitchConfig};
 use crate::strings::{StringId, StringSet, VString};
 
-/// Einstellungen der Zupf-Erkennung. Abstände in Handgrößen,
-/// Geschwindigkeiten in Handgrößen pro Sekunde.
+/// Pluck detection settings. Distances in hand sizes,
+/// speeds in hand sizes per second.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PluckConfig {
-    /// Landmark-Indizes der Finger, die zupfen dürfen.
+    /// Landmark indices of the fingers allowed to pluck.
     pub fingers: Vec<usize>,
-    /// Fangband um die Saite: darin wird sie sichtbar ausgelenkt, und erst
-    /// nach Verlassen kann derselbe Finger dieselbe Saite erneut zupfen.
+    /// Capture band around the string: inside it the string is visibly
+    /// deflected, and only after leaving it can the same finger pluck again.
     pub band: f32,
-    /// Sperrzeit pro Finger und Saite in Sekunden.
+    /// Refractory time per finger and string in seconds.
     pub refractory: f32,
-    /// Geschwindigkeit, die dem leisesten Anschlag entspricht.
+    /// Speed that maps to the softest pluck.
     pub v_min: f32,
-    /// Geschwindigkeit, die dem lautesten Anschlag entspricht.
+    /// Speed that maps to the hardest pluck.
     pub v_max: f32,
-    /// Anschlagskurve: velocity = v_norm^gamma.
+    /// Velocity curve: velocity = v_norm^gamma.
     pub gamma: f32,
-    /// So nah (0..0,5) an den Enden wird nicht gezupft.
+    /// No plucking this close (0..0.5) to the ends.
     pub end_margin: f32,
 }
 
@@ -46,7 +46,7 @@ impl Default for PluckConfig {
 }
 
 impl PluckConfig {
-    /// Bildet eine Geschwindigkeit (Handgrößen/s) auf 0..1 ab.
+    /// Maps a speed (hand sizes/s) to 0..1.
     pub fn velocity(&self, speed: f32) -> f32 {
         let span = (self.v_max - self.v_min).max(1e-3);
         let n = ((speed - self.v_min) / span).clamp(0.0, 1.0);
@@ -59,19 +59,19 @@ impl PluckConfig {
 pub struct InstrumentConfig {
     pub pitch: PitchConfig,
     pub pluck: PluckConfig,
-    /// Kürzeste erlaubte Saite (Bildhöhe = 1).
+    /// Shortest allowed string (image height = 1).
     pub min_length: f32,
-    /// Beide Pinch-Punkte müssen näher als so viele Handgrößen beginnen,
-    /// damit eine Saite aufgespannt wird.
+    /// Both pinch points must start closer than this many hand sizes
+    /// for a string to be stretched.
     pub start_distance: f32,
     pub max_strings: usize,
-    /// So lange (s) muss eine Faust auf einer Saite liegen, um sie zu löschen.
+    /// How long (s) a fist must rest on a string to delete it.
     pub delete_hold: f32,
-    /// Fangradius (Handgrößen) für das Greifen eines Saiten-Endpunkts.
+    /// Grab radius (hand sizes) for grabbing a string end point.
     pub grab_radius: f32,
-    /// Nach so vielen Sekunden ohne Hand wird das Spannen abgebrochen.
+    /// Stretching is cancelled after this many seconds without a hand.
     pub lost_timeout: f32,
-    /// Ruhige offene Hand auf einer Saite dämpft sie.
+    /// A resting open hand on a string damps it.
     pub damping: bool,
 }
 
@@ -95,15 +95,15 @@ impl Default for InstrumentConfig {
 pub struct PluckEvent {
     pub string: StringId,
     pub note: Note,
-    /// Position entlang der Saite, 0..1.
+    /// Position along the string, 0..1.
     pub t: f32,
-    /// Anschlagsstärke 0..1 (kalibriert).
+    /// Pluck strength 0..1 (calibrated).
     pub velocity: f32,
-    /// Rohe Geschwindigkeit senkrecht zur Saite in Handgrößen/s.
+    /// Raw speed perpendicular to the string in hand sizes/s.
     pub speed: f32,
-    /// ±1, Richtung des Durchgangs.
+    /// ±1, direction of the crossing.
     pub direction: f32,
-    /// Kontaktpunkt im Aspekt-Raum.
+    /// Contact point in aspect space.
     pub pos: Vec2,
     pub hand: HandId,
     pub ts: f64,
@@ -118,22 +118,22 @@ pub enum Event {
     Damp(StringId),
 }
 
-/// Saite, die gerade aufgespannt wird.
+/// String currently being stretched.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SpanPreview {
     pub a: Vec2,
     pub b: Vec2,
     pub note: Note,
-    /// Länge reicht für eine Saite.
+    /// Long enough for a string.
     pub valid: bool,
 }
 
-/// Ein Finger drückt gegen eine Saite (für die Darstellung).
+/// A finger pushing against a string (for display).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Deflection {
     pub string: StringId,
     pub t: f32,
-    /// Vorzeichenbehafteter Abstand des Fingers zur Saite (Aspekt-Raum).
+    /// Signed distance of the finger to the string (aspect space).
     pub offset: f32,
 }
 
@@ -170,7 +170,7 @@ struct Arm {
     last_pluck: f64,
 }
 
-/// Der Zustand des Instruments.
+/// The instrument state.
 #[derive(Debug, Default)]
 pub struct Instrument {
     pub config: InstrumentConfig,
@@ -183,8 +183,8 @@ pub struct Instrument {
     damped: HashSet<(HandId, StringId)>,
     palms: HashMap<HandId, (Vec2, f64)>,
     suppress_until: HashMap<HandId, f64>,
-    /// Letzter Anschlag pro (Hand, Saite), damit zwei Finger derselben Hand
-    /// nicht doppelt anschlagen.
+    /// Last pluck per (hand, string), so that two fingers of the same hand
+    /// do not pluck twice.
     hand_plucks: HashMap<(HandId, StringId), f64>,
     deflections: Vec<Deflection>,
     last_ts: f64,
@@ -202,7 +202,7 @@ impl Instrument {
         &self.strings
     }
 
-    /// Ersetzt alle Saiten (z. B. nach dem Laden). Liefert die passenden Events.
+    /// Replaces all strings (e.g. after loading). Returns the matching events.
     pub fn set_strings(&mut self, set: StringSet) -> Vec<Event> {
         let mut ev = self.clear();
         self.strings = set;
@@ -228,7 +228,7 @@ impl Instrument {
         ev
     }
 
-    /// Neue Tonhöhen-Einstellungen auf alle Saiten anwenden.
+    /// Apply new pitch settings to all strings.
     pub fn set_pitch(&mut self, pitch: PitchConfig) -> Vec<Event> {
         self.config.pitch = pitch;
         self.strings
@@ -257,12 +257,12 @@ impl Instrument {
         &self.deflections
     }
 
-    /// Saiten, die gerade gegriffen und verschoben werden.
+    /// Strings that are currently grabbed and moved.
     pub fn dragged(&self) -> Vec<StringId> {
         self.drags.values().map(|d| d.string).collect()
     }
 
-    /// Fortschritt des Löschens (0..1) pro Saite.
+    /// Deletion progress (0..1) per string.
     pub fn delete_progress(&self) -> Vec<(StringId, f32)> {
         self.delete
             .values()
@@ -275,8 +275,8 @@ impl Instrument {
             .collect()
     }
 
-    /// Verarbeitet ein Bild. `states` kommt aus der Gestenerkennung für
-    /// dasselbe Bild.
+    /// Processes a frame. `states` comes from gesture recognition for
+    /// the same frame.
     pub fn update(&mut self, frame: &HandFrame, states: &[HandState]) -> Vec<Event> {
         let now = frame.ts;
         self.last_ts = now;
@@ -291,7 +291,7 @@ impl Instrument {
             self.update_damping(states, now, &mut events);
         }
 
-        // Zupfen.
+        // Plucking.
         self.deflections.clear();
         let busy: HashSet<HandId> = self
             .drags
@@ -311,7 +311,7 @@ impl Instrument {
                 let key = (hand.id, f);
                 seen.insert(key);
                 let pos = hand.p(f);
-                // Eingerollte Finger (z. B. bei der Zeigegeste) zupfen nicht.
+                // Curled fingers (e.g. in the pointing gesture) do not pluck.
                 let finger_idx = (f / 4).saturating_sub(1).min(4);
                 let blocked = blocked || (f % 4 == 0 && f > 0 && !st.extended[finger_idx]);
                 let prev = self.fingers.get(&key).copied();
@@ -513,9 +513,9 @@ impl Instrument {
                     span.last_seen = now;
                 }
                 (Some(a), Some(b)) => {
-                    // Mindestens eine Hand hat losgelassen: Saite festsetzen.
-                    // Die letzten Bilder vor dem Loslassen verwackeln oft,
-                    // daher einen etwas älteren Zustand nehmen.
+                    // At least one hand released: fix the string in place.
+                    // The last frames before releasing are often shaky,
+                    // so use a slightly older state.
                     let n = span.history.len();
                     let (pa, pb) = span.history[n.saturating_sub(3)];
                     let _ = (a, b);
@@ -541,7 +541,7 @@ impl Instrument {
             return;
         }
 
-        // Zwei pinchende Hände nah beieinander starten eine neue Saite.
+        // Two pinching hands close together start a new string.
         let free: Vec<&HandState> = states
             .iter()
             .filter(|s| s.pinching && !self.drags.contains_key(&s.id))

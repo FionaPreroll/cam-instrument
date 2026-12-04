@@ -1,13 +1,13 @@
-//! Klangerzeugung im Stil einer Akustikgitarre.
+//! Sound synthesis in the style of an acoustic guitar.
 //!
-//! Jede Saite ist ein erweitertes Karplus-Strong-Modell (nach Jaffe und
-//! Smith): eine Verzögerungsleitung mit Verlustfilter und Allpass zur
-//! Feinstimmung, angeregt durch geformtes Rauschen. Die Anschlagsstärke
-//! bestimmt Lautstärke **und** Helligkeit, die Zupfposition die Klangfarbe.
-//! Dahinter liegen Korpus-Resonanzen und ein kleiner Hall.
+//! Each string is an extended Karplus-Strong model (after Jaffe and
+//! Smith): a delay line with a loss filter and an allpass for fine
+//! tuning, excited by a shaped pluck. The pluck strength sets loudness
+//! **and** brightness, the pluck position sets the timbre.
+//! Body resonances and a small reverb follow.
 //!
-//! Der Audio-Thread allokiert nicht und sperrt nichts; Befehle kommen über
-//! eine lock-freie Queue ([`Command`]).
+//! The audio thread does not allocate or lock; commands arrive through
+//! a lock-free queue ([`Command`]).
 
 mod dsp;
 mod engine;

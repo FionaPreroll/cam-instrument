@@ -1,4 +1,4 @@
-//! Szenarien mit synthetischen Händen: Saite spannen, zupfen, löschen.
+//! Scenarios with synthetic hands: stretch, pluck, delete strings.
 
 use cam_core::synth::SynthHand;
 use cam_core::{HandFrame, Handedness, lm};
@@ -41,11 +41,11 @@ fn right() -> SynthHand {
     SynthHand::new(2, Handedness::Right, Vec2::new(1.2, 0.9), 0.12)
 }
 
-/// Spannt eine Saite von `a` nach `b` und liefert alle Events.
+/// Stretches a string from `a` to `b` and returns all events.
 fn span(sim: &mut Sim, a: Vec2, b: Vec2) -> Vec<Event> {
     let mut events = Vec::new();
     let mid = (a + b) * 0.5;
-    // Hände nähern sich offen, pinchen nah beieinander.
+    // Hands approach open and pinch close together.
     for i in 0..4 {
         let p = i as f32 / 3.0;
         events.extend(sim.step(&[
@@ -53,7 +53,7 @@ fn span(sim: &mut Sim, a: Vec2, b: Vec2) -> Vec<Event> {
             right().with_pinch_at(mid + Vec2::X * 0.03).with_pinch(p),
         ]));
     }
-    // Auseinanderziehen.
+    // Pull apart.
     let steps = 12;
     for i in 0..=steps {
         let k = i as f32 / steps as f32;
@@ -64,7 +64,7 @@ fn span(sim: &mut Sim, a: Vec2, b: Vec2) -> Vec<Event> {
             right().with_pinch_at(pb).with_pinch(1.0),
         ]));
     }
-    // Stillhalten, dann loslassen.
+    // Hold still, then release.
     for _ in 0..4 {
         events.extend(sim.step(&[
             left().with_pinch_at(a).with_pinch(1.0),
@@ -91,8 +91,8 @@ fn plucks(events: &[Event]) -> Vec<PluckEvent> {
         .collect()
 }
 
-/// Bewegt die Zeigefingerspitze der rechten Hand von `from` nach `to` in
-/// `frames` Bildern (Zeigegeste).
+/// Moves the right index fingertip from `from` to `to` in
+/// `frames` frames (pointing gesture).
 fn swipe(sim: &mut Sim, from: Vec2, to: Vec2, frames: usize) -> Vec<Event> {
     let hand = right().with_curl([1.0, 0.0, 1.0, 1.0, 1.0]);
     let mut events = Vec::new();
@@ -121,7 +121,7 @@ fn spanning_creates_string_with_pitch_from_length() {
     assert!(s.a.distance(a) < 0.02 && s.b.distance(b) < 0.02, "{s:?}");
     let expected = sim.inst.config.pitch.note_for_length(0.8);
     assert_eq!(s.note, expected);
-    assert!(plucks(&events).is_empty(), "Spannen darf nicht zupfen");
+    assert!(plucks(&events).is_empty(), "stretching must not pluck");
     assert!(sim.inst.preview().is_none());
 }
 
@@ -144,10 +144,10 @@ fn far_apart_pinches_do_not_span() {
 fn finger_crossing_plucks_once_with_speed_dependent_velocity() {
     let mut sim = Sim::new();
     span(&mut sim, Vec2::new(0.4, 0.5), Vec2::new(1.2, 0.5));
-    // Hand außerhalb einschwingen lassen.
+    // Let the hand settle outside.
     swipe(&mut sim, Vec2::new(0.8, 0.3), Vec2::new(0.8, 0.3), 6);
 
-    // Langsam durch die Saite.
+    // Slowly through the string.
     let slow = plucks(&swipe(
         &mut sim,
         Vec2::new(0.8, 0.3),
@@ -155,7 +155,7 @@ fn finger_crossing_plucks_once_with_speed_dependent_velocity() {
         20,
     ));
     assert_eq!(slow.len(), 1, "{slow:?}");
-    // Schnell zurück.
+    // Quickly back.
     let fast = plucks(&swipe(
         &mut sim,
         Vec2::new(0.8, 0.7),
@@ -230,7 +230,7 @@ fn pinching_an_endpoint_moves_it_and_retunes() {
     let mut sim = Sim::new();
     span(&mut sim, Vec2::new(0.4, 0.5), Vec2::new(1.2, 0.5));
     let before = sim.inst.strings().strings[0];
-    // Rechte Hand greift Endpunkt b und zieht ihn nach innen.
+    // Right hand grabs end point b and pulls it inwards.
     let mut events = Vec::new();
     for i in 0..4 {
         events.extend(

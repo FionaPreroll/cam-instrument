@@ -1,7 +1,7 @@
-//! Aufnahme und Wiedergabe von Landmark-Streams als JSON-Lines.
+//! Recording and playback of landmark streams as JSON Lines.
 //!
-//! Jede Zeile ist ein [`HandFrame`]. Aufnahmen machen Gesten- und
-//! Zupf-Erkennung reproduzierbar testbar, ganz ohne Kamera.
+//! Each line is a [`HandFrame`]. Recordings make gesture and pluck
+//! detection reproducibly testable without a camera.
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Write};
@@ -18,7 +18,7 @@ pub struct Recorder {
 impl Recorder {
     pub fn create(path: &Path) -> Result<Self> {
         let f = File::create(path)
-            .with_context(|| format!("Aufnahme {} kann nicht angelegt werden", path.display()))?;
+            .with_context(|| format!("cannot create recording {}", path.display()))?;
         Ok(Recorder {
             out: BufWriter::new(f),
         })
@@ -36,10 +36,10 @@ impl Recorder {
     }
 }
 
-/// Liest eine komplette Aufnahme.
+/// Reads a complete recording.
 pub fn load(path: &Path) -> Result<Vec<HandFrame>> {
-    let f = File::open(path)
-        .with_context(|| format!("Aufnahme {} kann nicht geöffnet werden", path.display()))?;
+    let f =
+        File::open(path).with_context(|| format!("cannot open recording {}", path.display()))?;
     parse(BufReader::new(f))
 }
 
@@ -51,7 +51,7 @@ pub fn parse(reader: impl BufRead) -> Result<Vec<HandFrame>> {
             continue;
         }
         let frame: HandFrame = serde_json::from_str(&line)
-            .with_context(|| format!("Zeile {} der Aufnahme ist ungültig", i + 1))?;
+            .with_context(|| format!("line {} of the recording is invalid", i + 1))?;
         frames.push(frame);
     }
     Ok(frames)

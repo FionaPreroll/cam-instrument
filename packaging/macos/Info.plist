@@ -21,7 +21,7 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSCameraUsageDescription</key>
-    <string>cam-instrument erkennt deine Hände im Kamerabild, damit du Saiten spannen und zupfen kannst. Die Bilder verlassen deinen Rechner nicht.</string>
+    <string>cam-instrument detects your hands in the camera image so you can stretch and pluck strings. The images never leave your computer.</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.music</string>
 </dict>

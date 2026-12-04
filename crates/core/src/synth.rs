@@ -1,14 +1,14 @@
-//! Synthetische Hände für Tests und den Demo-Modus.
+//! Synthetic hands for tests and the demo mode.
 //!
-//! Erzeugt plausible MediaPipe-Landmarks aus wenigen Parametern
-//! (Position, Größe, Drehung, Beugung der Finger, Pinch).
+//! Generates plausible MediaPipe landmarks from a few parameters
+//! (position, size, rotation, finger curl, pinch).
 
 use glam::{Vec2, Vec3};
 
 use crate::{Hand, HandId, Handedness, NUM_LANDMARKS, lm};
 
-/// Offene rechte Hand, Handgelenk im Ursprung, Finger zeigen nach oben (−y),
-/// Abstand Handgelenk → Mittelfinger-Grundgelenk = 1.
+/// Open right hand, wrist at the origin, fingers pointing up (−y),
+/// distance wrist → middle finger MCP = 1.
 const TEMPLATE: [[f32; 2]; NUM_LANDMARKS] = [
     [0.0, 0.0],
     [-0.35, -0.15],
@@ -33,20 +33,20 @@ const TEMPLATE: [[f32; 2]; NUM_LANDMARKS] = [
     [0.63, -1.47],
 ];
 
-/// Parameter einer synthetischen Hand.
+/// Parameters of a synthetic hand.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SynthHand {
     pub id: HandId,
     pub handedness: Handedness,
-    /// Position des Handgelenks im Aspekt-Raum.
+    /// Wrist position in aspect space.
     pub wrist: Vec2,
-    /// Abstand Handgelenk → Mittelfinger-Grundgelenk.
+    /// Distance wrist → middle finger MCP.
     pub size: f32,
-    /// Drehung im Bogenmaß (0 = Finger zeigen nach oben).
+    /// Rotation in radians (0 = fingers point up).
     pub angle: f32,
-    /// Beugung je Finger (Daumen bis kleiner Finger), 0 = gestreckt, 1 = Faust.
+    /// Curl per finger (thumb to pinky), 0 = straight, 1 = fist.
     pub curl: [f32; 5],
-    /// 0 = offen, 1 = Daumen- und Zeigefingerspitze berühren sich.
+    /// 0 = open, 1 = thumb and index fingertips touch.
     pub pinch: f32,
 }
 
@@ -63,7 +63,7 @@ impl SynthHand {
         }
     }
 
-    /// Position der Pinch-Mitte, wenn `pinch = 1`.
+    /// Position of the pinch midpoint when `pinch = 1`.
     pub fn pinch_point(&self) -> Vec2 {
         self.with_pinch(1.0).build().pinch_mid()
     }
@@ -78,14 +78,14 @@ impl SynthHand {
         self
     }
 
-    /// Verschiebt die Hand so, dass die Pinch-Mitte bei `p` liegt.
+    /// Moves the hand so that the pinch midpoint is at `p`.
     pub fn with_pinch_at(mut self, p: Vec2) -> Self {
         let current = self.with_pinch(1.0).build().pinch_mid();
         self.wrist += p - current;
         self
     }
 
-    /// Verschiebt die Hand so, dass die Zeigefingerspitze bei `p` liegt.
+    /// Moves the hand so that the index fingertip is at `p`.
     pub fn with_index_tip_at(mut self, p: Vec2) -> Self {
         let current = self.build().p(lm::INDEX_TIP);
         self.wrist += p - current;
@@ -96,7 +96,7 @@ impl SynthHand {
         let mut pts: [Vec2; NUM_LANDMARKS] = TEMPLATE.map(|[x, y]| Vec2::new(x, y));
         let wrist = pts[lm::WRIST];
 
-        // Finger beugen: Gelenke wandern Richtung Handfläche.
+        // Curl fingers: joints move towards the palm.
         let fingers: [[usize; 4]; 5] = [
             [lm::THUMB_CMC, lm::THUMB_MCP, lm::THUMB_IP, lm::THUMB_TIP],
             [lm::INDEX_MCP, lm::INDEX_PIP, lm::INDEX_DIP, lm::INDEX_TIP],
@@ -118,7 +118,7 @@ impl SynthHand {
             let pip = pts[joints[1]];
             let to_wrist = wrist - mcp;
             let (pip_c, dip_c, tip_c) = if f == 0 {
-                // Daumen legt sich über die Handfläche.
+                // The thumb folds over the palm.
                 let palm = Vec2::new(-0.1, -0.7);
                 (
                     pts[joints[1]].lerp(Vec2::new(-0.45, -0.45), 0.6),
@@ -137,7 +137,7 @@ impl SynthHand {
             pts[joints[3]] = pts[joints[3]].lerp(tip_c, c);
         }
 
-        // Pinch: Daumen- und Zeigefingerspitze treffen sich.
+        // Pinch: thumb and index fingertips meet.
         let p = self.pinch.clamp(0.0, 1.0);
         if p > 0.0 {
             let target = pts[lm::THUMB_TIP].lerp(pts[lm::INDEX_TIP], 0.55) + Vec2::new(0.05, 0.25);
@@ -173,7 +173,7 @@ impl SynthHand {
 }
 
 impl Hand {
-    /// Mitte zwischen Daumen- und Zeigefingerspitze.
+    /// Midpoint between thumb and index fingertips.
     pub fn pinch_mid(&self) -> Vec2 {
         (self.p(lm::THUMB_TIP) + self.p(lm::INDEX_TIP)) * 0.5
     }

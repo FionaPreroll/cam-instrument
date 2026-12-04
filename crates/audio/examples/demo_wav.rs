@@ -1,4 +1,4 @@
-//! Rendert ein kurzes Klangbeispiel in eine WAV-Datei, ganz ohne Kamera:
+//! Renders a short sound example to a WAV file, no camera needed:
 //! `cargo run --release -p cam-audio --example demo_wav -- demo.wav`
 
 use cam_audio::{Command, Engine, Pluck};
@@ -8,11 +8,11 @@ const SR: u32 = 48000;
 fn main() -> anyhow::Result<()> {
     let path = std::env::args().nth(1).unwrap_or_else(|| "demo.wav".into());
     let mut engine = Engine::new(SR as f32);
-    // E-Moll-Akkord wie auf einer Gitarre: E2 B2 E3 G3 B3 E4.
+    // E minor chord as on a guitar: E2 B2 E3 G3 B3 E4.
     let notes = [40.0, 47.0, 52.0, 55.0, 59.0, 64.0];
     let freq = |m: f32| 440.0 * 2f32.powf((m - 69.0) / 12.0);
     let mut events: Vec<(f32, Pluck)> = Vec::new();
-    // Einzeln, leise bis laut.
+    // One by one, soft to loud.
     for (i, m) in notes.iter().enumerate() {
         events.push((
             i as f32 * 0.45,
@@ -25,7 +25,7 @@ fn main() -> anyhow::Result<()> {
             },
         ));
     }
-    // Zwei Anschläge über alle Saiten: sanft am Hals, kräftig nah am Steg.
+    // Two strums across all strings: gentle near the neck, hard near the bridge.
     for (start, vel, pos) in [(3.2, 0.35, 0.45), (5.2, 1.0, 0.08)] {
         for (i, m) in notes.iter().enumerate() {
             events.push((
@@ -54,7 +54,7 @@ fn main() -> anyhow::Result<()> {
         engine.render(chunk, 2);
     }
     write_wav(&path, &out)?;
-    println!("{path} geschrieben ({:.1} s)", total as f32 / SR as f32);
+    println!("{path} written ({:.1} s)", total as f32 / SR as f32);
     Ok(())
 }
 

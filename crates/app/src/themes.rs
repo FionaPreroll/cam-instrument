@@ -1,5 +1,5 @@
-//! Farbschemata: eingebaute plus eigene TOML-Dateien im Einstellungsordner,
-//! die beim Speichern sofort neu geladen werden.
+//! Themes: built-in ones plus custom TOML files in the settings folder,
+//! reloaded as soon as they are saved.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
@@ -12,7 +12,7 @@ use crate::config::config_dir;
 
 pub struct ThemeLibrary {
     pub themes: Vec<Theme>,
-    /// Ordner für eigene Farbschemata.
+    /// Folder for custom themes.
     pub user_dir: Option<PathBuf>,
     pub errors: Vec<String>,
     rx: Option<Receiver<notify::Result<notify::Event>>>,
@@ -45,14 +45,14 @@ impl ThemeLibrary {
                         lib._watcher = Some(w);
                     }
                 }
-                Err(e) => tracing::debug!("Farbschema-Überwachung nicht möglich: {e}"),
+                Err(e) => tracing::debug!("Cannot watch theme folder: {e}"),
             }
         }
         lib
     }
 
-    /// Eingebaute und eigene Farbschemata neu einlesen. Eigene ersetzen
-    /// gleichnamige eingebaute.
+    /// Re-read built-in and custom themes. Custom themes replace
+    /// built-in ones with the same name.
     pub fn reload(&mut self) {
         let mut themes = Theme::builtin();
         self.errors.clear();
@@ -75,7 +75,7 @@ impl ThemeLibrary {
         self.themes = themes;
     }
 
-    /// Prüft, ob sich eigene Farbschemata geändert haben.
+    /// Checks whether custom themes have changed.
     pub fn poll_reload(&mut self) -> bool {
         let Some(rx) = &self.rx else { return false };
         let mut changed = false;
@@ -122,12 +122,12 @@ impl ThemeLibrary {
         self.themes[i % self.themes.len()].name.clone()
     }
 
-    /// Speichert ein Farbschema als eigene Datei (zum Weiterbearbeiten).
+    /// Saves a theme as a custom file (for further editing).
     pub fn save_user(&self, theme: &Theme) -> Result<PathBuf> {
         let dir = self
             .user_dir
             .as_ref()
-            .context("kein Einstellungsordner verfügbar")?;
+            .context("no settings folder available")?;
         std::fs::create_dir_all(dir)?;
         let path = dir.join(format!("{}.toml", slug(&theme.name)));
         std::fs::write(&path, toml::to_string_pretty(theme)?)?;
@@ -148,7 +148,7 @@ fn slug(name: &str) -> String {
         })
         .collect();
     if s.trim_matches('-').is_empty() {
-        "farbschema".into()
+        "theme".into()
     } else {
         s
     }
@@ -184,11 +184,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let mut t = Theme::builtin()[0].clone();
         t.bloom.intensity = 3.0;
-        std::fs::write(dir.join("eigen.toml"), toml::to_string_pretty(&t).unwrap()).unwrap();
+        std::fs::write(dir.join("custom.toml"), toml::to_string_pretty(&t).unwrap()).unwrap();
         let mut t2 = t.clone();
-        t2.name = "Mein Schema".into();
-        std::fs::write(dir.join("mein.toml"), toml::to_string_pretty(&t2).unwrap()).unwrap();
-        std::fs::write(dir.join("kaputt.toml"), "name = 3").unwrap();
+        t2.name = "My Theme".into();
+        std::fs::write(dir.join("mine.toml"), toml::to_string_pretty(&t2).unwrap()).unwrap();
+        std::fs::write(dir.join("broken.toml"), "name = 3").unwrap();
         let mut lib = ThemeLibrary {
             themes: Vec::new(),
             user_dir: Some(dir.clone()),
@@ -198,17 +198,17 @@ mod tests {
         };
         lib.reload();
         assert_eq!(lib.get(&t.name).bloom.intensity, 3.0);
-        assert_eq!(lib.get("mein schema").name, "Mein Schema");
+        assert_eq!(lib.get("my theme").name, "My Theme");
         assert_eq!(lib.errors.len(), 1);
         assert_eq!(lib.themes.len(), Theme::builtin().len() + 1);
-        assert_eq!(lib.next_name("Mein Schema"), lib.themes[0].name);
+        assert_eq!(lib.next_name("My Theme"), lib.themes[0].name);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn slugs() {
-        assert_eq!(slug("Lagerfeuer"), "lagerfeuer");
-        assert_eq!(slug("Grün & Blau"), "grun---blau");
-        assert_eq!(slug("!!"), "farbschema");
+        assert_eq!(slug("Campfire"), "campfire");
+        assert_eq!(slug("Green & Blue"), "green---blue");
+        assert_eq!(slug("!!"), "theme");
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "cam-vision"
-description = "Handtracking (MediaPipe-Hands-Modelle über tract) für cam-instrument"
+description = "Hand tracking (MediaPipe Hands models via ONNX Runtime or tract) for cam-instrument"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -18,8 +18,8 @@ ort = { workspace = true, optional = true }
 
 [features]
 default = ["ort"]
-# ONNX Runtime als schnelles Backend, zur Laufzeit dynamisch geladen.
-# Ohne gefundene Bibliothek fällt die App automatisch auf tract zurück.
+# ONNX Runtime as the fast backend, loaded dynamically at run time.
+# Without a library found, the app falls back to tract automatically.
 ort = ["dep:ort"]
 
 [dev-dependencies]

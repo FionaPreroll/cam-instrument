@@ -1,4 +1,4 @@
-//! Die Anwendung: verbindet Handtracking, Instrument, Klang, MIDI und Grafik.
+//! The application: connects hand tracking, instrument, sound, MIDI and graphics.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -25,7 +25,7 @@ use crate::input::HandInput;
 use crate::themes::ThemeLibrary;
 use crate::ui;
 
-/// Wie die App gestartet wurde.
+/// How the app was started.
 #[derive(Debug, Clone)]
 pub enum InputMode {
     Camera,
@@ -115,7 +115,7 @@ impl App {
             audio: None,
             audio_error: None,
             midi: None,
-            midi_status: "aus".into(),
+            midi_status: "off".into(),
             themes,
             recorder: None,
             record_path: record,
@@ -144,9 +144,9 @@ impl App {
             match Recorder::create(&path) {
                 Ok(r) => {
                     app.recorder = Some(r);
-                    app.notify(format!("Aufnahme läuft: {}", path.display()));
+                    app.notify(format!("Recording to {}", path.display()));
                 }
-                Err(e) => app.notify(format!("Aufnahme nicht möglich: {e:#}")),
+                Err(e) => app.notify(format!("Cannot record: {e:#}")),
             }
         }
         app
@@ -176,7 +176,7 @@ impl App {
                 self.audio = Some(a);
             }
             Err(e) => {
-                tracing::warn!("Kein Ton: {e:#}");
+                tracing::warn!("No sound: {e:#}");
                 self.audio_error = Some(format!("{e:#}"));
             }
         }
@@ -201,10 +201,10 @@ impl App {
                 self.midi_status = out.description.clone();
                 self.midi = Some(MidiPlayer::new(out, self.config.midi.player.clone()));
             }
-            Ok(None) => self.midi_status = "aus".into(),
+            Ok(None) => self.midi_status = "off".into(),
             Err(e) => {
                 tracing::warn!("MIDI: {e:#}");
-                self.midi_status = format!("Fehler: {e:#}");
+                self.midi_status = format!("error: {e:#}");
             }
         }
     }
@@ -214,9 +214,7 @@ impl App {
         let input = match &self.mode {
             InputMode::Camera => {
                 if !cam_capture::request_permission(std::time::Duration::from_secs(30)) {
-                    self.notify(
-                        "Keine Kamera-Berechtigung. Bitte in den Systemeinstellungen erlauben.",
-                    );
+                    self.notify("No camera permission. Please allow it in System Settings.");
                 }
                 let c = &self.config.camera;
                 HandInput::tracking(
@@ -240,7 +238,7 @@ impl App {
             InputMode::Replay(p) => match cam_core::recording::load(p) {
                 Ok(frames) => HandInput::replay(frames, p.display().to_string()),
                 Err(e) => {
-                    self.notify(format!("Aufnahme kann nicht geladen werden: {e:#}"));
+                    self.notify(format!("Cannot load recording: {e:#}"));
                     HandInput::demo()
                 }
             },
@@ -248,7 +246,7 @@ impl App {
         self.input = Some(input);
     }
 
-    /// Alle Saiten entfernen.
+    /// Remove all strings.
     pub fn clear_strings(&mut self) {
         let ev = self.instrument.clear();
         for e in ev {
@@ -358,7 +356,7 @@ impl App {
         }
     }
 
-    /// Alle neuen Hand-Bilder verarbeiten.
+    /// Process all new hand frames.
     fn process_input(&mut self) {
         let Some(input) = &self.input else { return };
         let frames: Vec<HandFrame> = input.rx.try_iter().collect();
@@ -368,9 +366,9 @@ impl App {
             if let Some(r) = &mut self.recorder
                 && let Err(e) = r.write(&raw)
             {
-                tracing::warn!("Aufnahme: {e:#}");
+                tracing::warn!("recording: {e:#}");
             }
-            // Demo: zu Beginn jeder Runde frisch anfangen.
+            // Demo: start fresh at the beginning of each loop.
             if matches!(self.mode, InputMode::Demo) {
                 let lp = crate::demo::Demo::loop_index(raw.ts - epoch);
                 if lp != self.last_loop {
@@ -392,7 +390,7 @@ impl App {
         }
     }
 
-    /// Daumen hoch für eine Sekunde öffnet oder schließt die Einstellungen.
+    /// Holding thumbs up for a second opens or closes the settings.
     fn check_thumbs_up(&mut self, states: &[HandState], now: f64) {
         let up = states.iter().any(|s| s.gesture == Gesture::ThumbsUp);
         if !up {
@@ -469,7 +467,7 @@ impl App {
                     .push((p.a.lerp(p.b, x), Self::pitch_t(p.note.midi), 2));
             }
         }
-        // Hände sanft ein- und ausblenden.
+        // Fade hands in and out smoothly.
         let present: Vec<HandId> = self.last_frame.hands.iter().map(|h| h.id).collect();
         for id in &present {
             let a = self.hand_alpha.entry(*id).or_insert(0.0);
@@ -506,7 +504,7 @@ impl App {
                 let _ = std::fs::create_dir_all(d);
             }
             if let Err(e) = self.instrument.strings().save(&p) {
-                tracing::warn!("Saiten speichern: {e:#}");
+                tracing::warn!("Saving strings: {e:#}");
             }
         }
     }
@@ -558,7 +556,7 @@ impl App {
             .as_ref()
             .and_then(|i| i.frames.as_ref())
             .and_then(|f| f.latest());
-        let gfx = self.gfx.as_mut().expect("Grafik vorhanden");
+        let gfx = self.gfx.as_mut().expect("graphics initialised");
         gfx.renderer.mirror = self.config.camera.mirror;
         gfx.renderer.bloom_enabled = self.config.visual.bloom;
         gfx.renderer.particle_amount = self.config.visual.particles;
@@ -575,7 +573,7 @@ impl App {
             gfx.renderer.sparkle(&theme, pos, theme.string_color(pt), n);
         }
 
-        // Texturen von egui immer übernehmen, auch wenn kein Bild gezeichnet wird.
+        // Always apply egui textures, even when no frame is drawn.
         let mut textures = full.textures_delta;
         for (id, deltas) in &textures.set {
             for delta in deltas {
@@ -650,7 +648,7 @@ impl App {
         self.strings_dirty = true;
         self.save_strings_if_dirty();
         if let Err(e) = self.config.save() {
-            tracing::warn!("Einstellungen speichern: {e:#}");
+            tracing::warn!("Saving settings: {e:#}");
         }
         self.input = None;
     }
@@ -681,13 +679,13 @@ impl App {
                 }
                 "c" | "C" => {
                     self.clear_strings();
-                    self.notify("Alle Saiten entfernt");
+                    self.notify("All strings removed");
                 }
                 "s" | "S" => self.config.visual.show_skeleton = !self.config.visual.show_skeleton,
                 "h" | "H" => self.config.visual.show_status = !self.config.visual.show_status,
                 "t" | "T" => {
                     let next = self.themes.next_name(&self.config.visual.theme);
-                    self.notify(format!("Farbschema: {next}"));
+                    self.notify(format!("Theme: {next}"));
                     self.config.visual.theme = next;
                 }
                 "q" | "Q" => {
@@ -719,7 +717,7 @@ fn fastrand_bool(p: f32) -> bool {
 }
 
 pub fn strings_path() -> Option<PathBuf> {
-    config_dir().map(|d| d.join("saiten.toml"))
+    config_dir().map(|d| d.join("strings.toml"))
 }
 
 impl ApplicationHandler for App {
@@ -733,7 +731,7 @@ impl ApplicationHandler for App {
         let window = match event_loop.create_window(attrs) {
             Ok(w) => Arc::new(w),
             Err(e) => {
-                tracing::error!("Fenster kann nicht geöffnet werden: {e}");
+                tracing::error!("Cannot open window: {e}");
                 event_loop.exit();
                 return;
             }
@@ -741,7 +739,7 @@ impl ApplicationHandler for App {
         match Gfx::new(window.clone()) {
             Ok(g) => self.gfx = Some(g),
             Err(e) => {
-                tracing::error!("Grafik startet nicht: {e:#}");
+                tracing::error!("Graphics failed to start: {e:#}");
                 event_loop.exit();
                 return;
             }

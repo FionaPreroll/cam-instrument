@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-/// Tonleitern für die Quantisierung.
+/// Scales for quantisation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum ScaleKind {
     #[default]
@@ -26,12 +26,12 @@ impl ScaleKind {
 
     pub fn label(self) -> &'static str {
         match self {
-            ScaleKind::Chromatic => "Chromatisch",
-            ScaleKind::Major => "Dur",
-            ScaleKind::Minor => "Moll",
-            ScaleKind::PentatonicMajor => "Pentatonik Dur",
-            ScaleKind::PentatonicMinor => "Pentatonik Moll",
-            ScaleKind::Dorian => "Dorisch",
+            ScaleKind::Chromatic => "Chromatic",
+            ScaleKind::Major => "Major",
+            ScaleKind::Minor => "Minor",
+            ScaleKind::PentatonicMajor => "Major pentatonic",
+            ScaleKind::PentatonicMinor => "Minor pentatonic",
+            ScaleKind::Dorian => "Dorian",
             ScaleKind::Blues => "Blues",
         }
     }
@@ -53,7 +53,7 @@ pub const NOTE_NAMES: [&str; 12] = [
     "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "H",
 ];
 
-/// Notenname mit Oktave, z. B. 40 → "E2".
+/// Note name with octave, e.g. 40 → "E2".
 pub fn note_name(midi: u8) -> String {
     format!(
         "{}{}",
@@ -69,19 +69,21 @@ pub fn midi_to_freq(midi: f32) -> f32 {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PitchConfig {
-    /// Grundton der Tonleiter (0 = C, 4 = E, ...).
+    /// Root note of the scale (0 = C, 4 = E, ...).
     pub root: u8,
     pub scale: ScaleKind,
-    /// Auf die Tonleiter runden. Sonst bleibt die Abweichung als Cent-Wert.
+    /// Round to the scale. Otherwise the deviation is kept in cents.
     pub quantize: bool,
-    /// Länge (im Aspekt-Raum, Bildhöhe = 1), die `ref_midi` ergibt.
+    /// Length (in aspect space, image height = 1) that gives `ref_midi`.
     pub ref_length: f32,
-    /// MIDI-Note bei `ref_length`. 40 = E2, tiefste Gitarrensaite.
+    /// MIDI note at `ref_length`. 40 = E2, the lowest guitar string.
     pub ref_midi: f32,
     pub min_midi: u8,
     pub max_midi: u8,
 }
 
+/// The default is E minor pentatonic from E2 to E5: every combination of
+/// strings sounds consonant, so playing is fun right away.
 impl Default for PitchConfig {
     fn default() -> Self {
         PitchConfig {
@@ -90,17 +92,17 @@ impl Default for PitchConfig {
             quantize: true,
             ref_length: 1.0,
             ref_midi: 40.0,
-            min_midi: 28,
-            max_midi: 88,
+            min_midi: 40,
+            max_midi: 76,
         }
     }
 }
 
-/// Tonhöhe einer Saite.
+/// Pitch of a string.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Note {
     pub midi: u8,
-    /// Abweichung von `midi` in Cent (nur ohne Quantisierung ≠ 0).
+    /// Deviation from `midi` in cents (only ≠ 0 without quantisation).
     pub cents: f32,
 }
 
@@ -115,7 +117,7 @@ impl Note {
 }
 
 impl PitchConfig {
-    /// Wie bei einer echten Saite: f ∝ 1/L, also halbe Länge = Oktave höher.
+    /// Like a real string: f ∝ 1/L, so half the length = one octave up.
     pub fn length_to_midi(&self, length: f32) -> f32 {
         let l = length.max(1e-4);
         self.ref_midi + 12.0 * (self.ref_length / l).log2()
@@ -139,7 +141,7 @@ impl PitchConfig {
         }
     }
 
-    /// Nächstgelegener Ton der Tonleiter.
+    /// Nearest note of the scale.
     pub fn quantize_midi(&self, m: f32) -> u8 {
         let mut best = self.min_midi;
         let mut best_d = f32::MAX;
@@ -183,7 +185,7 @@ mod tests {
             scale: ScaleKind::Major,
             ..Default::default()
         };
-        // C♯4 (61) liegt nicht in C-Dur und wird auf C oder D gerundet.
+        // C♯4 (61) is not in C major and is rounded to C or D.
         let q = p.quantize_midi(61.2);
         assert_eq!(q, 62);
         assert_eq!(p.quantize_midi(60.4), 60);

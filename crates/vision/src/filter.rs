@@ -1,5 +1,5 @@
-//! One-Euro-Filter (Casiez, Roussel, Vogel, CHI 2012): glättet stark bei
-//! ruhiger Hand und kaum bei schneller Bewegung.
+//! One Euro filter (Casiez, Roussel, Vogel, CHI 2012): smooths strongly when
+//! the hand is still and hardly at all during fast motion.
 
 use std::collections::HashMap;
 
@@ -8,11 +8,11 @@ use glam::Vec3;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OneEuroParams {
-    /// Grenzfrequenz in Ruhe (Hz). Kleiner = ruhiger, aber träger.
+    /// Cutoff frequency at rest (Hz). Smaller = steadier but laggier.
     pub min_cutoff: f32,
-    /// Wie stark die Grenzfrequenz mit der Geschwindigkeit steigt.
+    /// How much the cutoff frequency rises with speed.
     pub beta: f32,
-    /// Grenzfrequenz für die Ableitung (Hz).
+    /// Cutoff frequency for the derivative (Hz).
     pub d_cutoff: f32,
 }
 
@@ -54,7 +54,7 @@ impl OneEuro {
     }
 }
 
-/// Glättet alle Landmarks aller Hände eines Streams von [`HandFrame`]s.
+/// Smooths all landmarks of all hands in a stream of [`HandFrame`]s.
 #[derive(Debug, Default)]
 pub struct HandSmoother {
     pub params: OneEuroParams,

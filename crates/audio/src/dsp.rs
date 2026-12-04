@@ -1,6 +1,6 @@
-//! Kleine DSP-Bausteine.
+//! Small DSP building blocks.
 
-/// Einfacher Rauschgenerator (xorshift32), deterministisch und ohne Allokation.
+/// Simple noise generator (xorshift32), deterministic and allocation free.
 #[derive(Debug, Clone)]
 pub struct Noise(u32);
 
@@ -9,7 +9,7 @@ impl Noise {
         Noise(seed.max(1))
     }
 
-    /// Gleichverteilt in −1..1.
+    /// Uniform in −1..1.
     #[inline]
     pub fn next(&mut self) -> f32 {
         let mut x = self.0;
@@ -21,7 +21,7 @@ impl Noise {
     }
 }
 
-/// Einpoliger Tiefpass.
+/// One-pole lowpass.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct OnePole {
     a: f32,
@@ -41,7 +41,7 @@ impl OnePole {
     }
 }
 
-/// Biquad (Direct Form I), Koeffizienten nach dem Audio-EQ-Cookbook.
+/// Biquad (direct form I), coefficients from the Audio EQ Cookbook.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Biquad {
     b0: f32,
@@ -56,7 +56,7 @@ pub struct Biquad {
 }
 
 impl Biquad {
-    /// Bandpass mit konstantem Spitzenwert 0 dB.
+    /// Bandpass with constant 0 dB peak gain.
     pub fn bandpass(freq: f32, q: f32, sample_rate: f32) -> Self {
         let w = 2.0 * std::f32::consts::PI * freq / sample_rate;
         let alpha = w.sin() / (2.0 * q);

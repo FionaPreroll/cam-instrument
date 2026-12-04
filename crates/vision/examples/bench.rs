@@ -1,4 +1,4 @@
-//! Misst die Laufzeit der Handerkennung: `cargo run --release -p cam-vision --example bench`
+//! Measures hand tracking run time: `cargo run --release -p cam-vision --example bench`
 use std::time::Instant;
 
 use cam_core::CameraFrame;
@@ -39,7 +39,7 @@ fn main() -> anyhow::Result<()> {
             hands = t.process(&frame)?.hands.len();
         }
         println!(
-            "{:?} lite={lite}: {:.1} ms pro Bild (Tracking, {hands} Hände)",
+            "{:?} lite={lite}: {:.1} ms per frame (tracking, {hands} hands)",
             t.backend(),
             start.elapsed().as_secs_f64() * 1000.0 / n as f64
         );

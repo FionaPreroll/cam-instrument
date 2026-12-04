@@ -8,7 +8,7 @@ use crate::pitch::{Note, PitchConfig};
 
 pub type StringId = u32;
 
-/// Eine im Raum aufgehängte Saite. Endpunkte im Aspekt-Raum.
+/// A string hanging in space. End points in aspect space.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct VString {
     pub id: StringId,
@@ -43,7 +43,7 @@ impl VString {
     }
 }
 
-/// Alle Saiten, speicher- und ladbar als TOML.
+/// All strings, can be saved and loaded as TOML.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct StringSet {
     pub strings: Vec<VString>,
@@ -82,13 +82,12 @@ impl StringSet {
 
     pub fn save(&self, path: &Path) -> Result<()> {
         let text = toml::to_string_pretty(self)?;
-        std::fs::write(path, text)
-            .with_context(|| format!("{} kann nicht geschrieben werden", path.display()))
+        std::fs::write(path, text).with_context(|| format!("cannot write {}", path.display()))
     }
 
     pub fn load(path: &Path) -> Result<Self> {
         let text = std::fs::read_to_string(path)
-            .with_context(|| format!("{} kann nicht gelesen werden", path.display()))?;
+            .with_context(|| format!("cannot read {}", path.display()))?;
         Ok(toml::from_str(&text)?)
     }
 }

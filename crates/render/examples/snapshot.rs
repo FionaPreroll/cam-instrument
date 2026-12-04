@@ -1,7 +1,7 @@
-//! Rendert eine Beispielszene ohne Fenster in eine PNG-Datei:
-//! `cargo run --release -p cam-render --example snapshot -- bild.png [Farbschema]`
+//! Renders an example scene to a PNG file without a window:
+//! `cargo run --release -p cam-render --example snapshot -- image.png [theme]`
 //!
-//! Nützlich, um Farbschemata und Effekte ohne Kamera zu prüfen.
+//! Useful for checking themes and effects without a camera.
 
 use cam_core::synth::SynthHand;
 use cam_core::{CameraFrame, Handedness};
@@ -18,7 +18,7 @@ fn main() -> anyhow::Result<()> {
     let theme = Theme::builtin()
         .into_iter()
         .find(|t| t.name.eq_ignore_ascii_case(&theme_name))
-        .ok_or_else(|| anyhow::anyhow!("Farbschema {theme_name} unbekannt"))?;
+        .ok_or_else(|| anyhow::anyhow!("unknown theme {theme_name}"))?;
 
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
@@ -47,7 +47,7 @@ fn main() -> anyhow::Result<()> {
     let view = target.create_view(&Default::default());
     let mut renderer = Renderer::new(&device, format, w, h);
 
-    // Kamerabild: ein Verlauf mit etwas Struktur als Ersatz.
+    // Camera image: a gradient with some structure as a stand-in.
     let (cw, ch) = (640u32, 480u32);
     let mut rgba = Vec::with_capacity((cw * ch * 4) as usize);
     for y in 0..ch {
@@ -114,7 +114,7 @@ fn main() -> anyhow::Result<()> {
         time: 0.0,
     };
 
-    // Einige Bilder simulieren, damit Partikel unterwegs sind.
+    // Simulate a few frames so that particles are in flight.
     let s = scene.strings[2];
     renderer.pluck_burst(
         &theme,
@@ -131,7 +131,7 @@ fn main() -> anyhow::Result<()> {
         queue.submit([enc.finish()]);
     }
 
-    // Zurücklesen.
+    // Read back.
     let bpr = (w * 4).div_ceil(256) * 256;
     let buf = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("readback"),
@@ -177,6 +177,6 @@ fn main() -> anyhow::Result<()> {
         }
     }
     img.save(&out)?;
-    println!("{out} gespeichert");
+    println!("{out} saved");
     Ok(())
 }

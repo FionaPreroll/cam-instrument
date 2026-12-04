@@ -1,6 +1,6 @@
 [package]
 name = "cam-audio"
-description = "Gitarrenartige Klangerzeugung (erweitertes Karplus-Strong) für cam-instrument"
+description = "Guitar-like sound synthesis (extended Karplus-Strong) for cam-instrument"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

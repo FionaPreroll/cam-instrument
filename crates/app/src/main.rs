@@ -1,5 +1,5 @@
-//! cam-instrument: Saiten mit beiden Händen in die Luft spannen und per
-//! Handtracking zupfen. Klang über den eingebauten Synthesizer und/oder MIDI.
+//! cam-instrument: stretch strings in mid-air with both hands and pluck
+//! them with hand tracking. Sound from the built-in synthesizer and/or MIDI.
 
 mod app;
 mod config;
@@ -22,46 +22,46 @@ use crate::config::{AppConfig, BackendChoice, ModelChoice};
 #[command(
     name = "cam-instrument",
     version,
-    about = "Saiten in die Luft spannen und per Handtracking spielen"
+    about = "Stretch strings in mid-air and play them with hand tracking"
 )]
 struct Args {
-    /// Demo mit animierten Händen, ohne Kamera.
+    /// Demo with animated hands, no camera.
     #[arg(long, conflicts_with_all = ["replay", "image"])]
     demo: bool,
-    /// Eine Aufnahme (JSON Lines) wiedergeben statt der Kamera.
+    /// Play back a recording (JSON Lines) instead of the camera.
     #[arg(long, value_name = "DATEI", conflicts_with = "image")]
     replay: Option<PathBuf>,
-    /// Ein Standbild statt der Kamera verwenden (zum Testen).
+    /// Use a still image instead of the camera (for testing).
     #[arg(long, value_name = "BILD")]
     image: Option<PathBuf>,
-    /// Erkannte Hände in eine Datei aufnehmen (für --replay).
+    /// Record detected hands to a file (for --replay).
     #[arg(long, value_name = "DATEI")]
     record: Option<PathBuf>,
-    /// Kamera-Nummer (siehe --list).
+    /// Camera index (see --list).
     #[arg(long)]
     camera: Option<u32>,
-    /// Farbschema (Neon, Aurora, Lagerfeuer, Eis, Mono oder ein eigenes).
+    /// Theme (Neon, Aurora, Campfire, Ice, Mono or a custom one).
     #[arg(long)]
     theme: Option<String>,
-    /// MIDI-Ausgang: off, virtual oder der Name eines vorhandenen Ports.
+    /// MIDI output: off, virtual or the name of an existing port.
     #[arg(long, value_name = "ZIEL")]
     midi: Option<String>,
-    /// Eingebauten Klang ausschalten (nur MIDI).
+    /// Turn off the built-in sound (MIDI only).
     #[arg(long)]
     no_audio: bool,
-    /// Saiten aus dieser Datei laden.
+    /// Load strings from this file.
     #[arg(long, value_name = "DATEI")]
     strings: Option<PathBuf>,
-    /// Nur tract verwenden (ohne ONNX Runtime).
+    /// Use tract only (without ONNX Runtime).
     #[arg(long)]
     tract: bool,
-    /// Leichtes Handmodell (schneller, etwas ungenauer).
+    /// Lite hand model (faster, slightly less accurate).
     #[arg(long)]
     lite: bool,
-    /// Einstellungsfenster gleich beim Start öffnen.
+    /// Open the settings window at startup.
     #[arg(long)]
     settings: bool,
-    /// Kameras, MIDI-Ports und Einstellungsordner anzeigen und beenden.
+    /// List cameras, MIDI ports and the settings folder, then exit.
     #[arg(long)]
     list: bool,
 }
@@ -89,8 +89,8 @@ fn main() -> Result<()> {
     }
     if let Some(m) = args.midi {
         config.midi.target = match m.to_lowercase().as_str() {
-            "off" | "aus" => cam_midi::MidiTarget::Off,
-            "virtual" | "virtuell" => cam_midi::MidiTarget::Virtual,
+            "off" => cam_midi::MidiTarget::Off,
+            "virtual" => cam_midi::MidiTarget::Virtual,
             _ => cam_midi::MidiTarget::Port(m),
         };
     }
@@ -126,26 +126,26 @@ fn main() -> Result<()> {
 }
 
 fn list() {
-    println!("Kameras:");
+    println!("Cameras:");
     let cams = cam_capture::list_cameras();
     if cams.is_empty() {
-        println!("  (keine gefunden)");
+        println!("  (none found)");
     }
     for c in cams {
         println!("  {}: {}", c.index, c.name);
     }
-    println!("MIDI-Ausgänge:");
+    println!("MIDI outputs:");
     let ports = cam_midi::list_ports();
     if ports.is_empty() {
-        println!("  (keine gefunden)");
+        println!("  (none found)");
     }
     for p in ports {
         println!("  {p}");
     }
     if let Some(d) = config::config_dir() {
-        println!("Einstellungen: {}", d.display());
+        println!("Settings: {}", d.display());
     }
     if let Some(d) = themes::themes_dir() {
-        println!("Eigene Farbschemata: {}", d.display());
+        println!("Custom themes: {}", d.display());
     }
 }

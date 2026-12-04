@@ -1,10 +1,10 @@
-//! MIDI-Ausgang für cam-instrument.
+//! MIDI output for cam-instrument.
 //!
-//! Auf macOS (CoreMIDI) und Linux (ALSA) legt die App einen virtuellen
-//! Port „cam-instrument“ an, den DAWs wie Bitwig als Eingang sehen.
-//! Alternativ verbindet sie sich mit einem bestehenden Port, z. B. dem
-//! IAC-Bus auf macOS (für FL Studio, das virtuelle App-Ports nicht immer
-//! annimmt).
+//! On macOS (CoreMIDI) and Linux (ALSA) the app creates a virtual
+//! port "cam-instrument" that DAWs such as Bitwig see as an input.
+//! Alternatively it connects to an existing port, e.g. the
+//! IAC bus on macOS (for FL Studio, which does not always accept
+//! virtual app ports).
 
 mod player;
 
@@ -16,19 +16,19 @@ pub use player::{MidiConfig, MidiPlayer, MidiSink, RecordingSink};
 
 pub const CLIENT_NAME: &str = "cam-instrument";
 
-/// Wohin MIDI gesendet wird.
+/// Where MIDI is sent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum MidiTarget {
-    /// Kein MIDI.
+    /// No MIDI.
     Off,
-    /// Eigener virtueller Port „cam-instrument“ (macOS, Linux).
+    /// Own virtual port "cam-instrument" (macOS, Linux).
     #[default]
     Virtual,
-    /// Bestehender Port mit diesem Namen (Teilstring genügt).
+    /// Existing port with this name (a substring is enough).
     Port(String),
 }
 
-/// Namen aller verfügbaren MIDI-Ausgänge.
+/// Names of all available MIDI outputs.
 pub fn list_ports() -> Vec<String> {
     let Ok(out) = MidiOutput::new(CLIENT_NAME) else {
         return Vec::new();
@@ -39,7 +39,7 @@ pub fn list_ports() -> Vec<String> {
         .collect()
 }
 
-/// Eine offene MIDI-Verbindung.
+/// An open MIDI connection.
 pub struct MidiOut {
     conn: MidiOutputConnection,
     pub description: String,
@@ -47,7 +47,7 @@ pub struct MidiOut {
 
 impl MidiOut {
     pub fn open(target: &MidiTarget) -> Result<Option<MidiOut>> {
-        let out = MidiOutput::new(CLIENT_NAME).map_err(|e| anyhow!("MIDI nicht verfügbar: {e}"))?;
+        let out = MidiOutput::new(CLIENT_NAME).map_err(|e| anyhow!("MIDI not available: {e}"))?;
         match target {
             MidiTarget::Off => Ok(None),
             MidiTarget::Virtual => {
@@ -56,17 +56,17 @@ impl MidiOut {
                     use midir::os::unix::VirtualOutput;
                     let conn = out
                         .create_virtual(CLIENT_NAME)
-                        .map_err(|e| anyhow!("virtueller MIDI-Port nicht möglich: {e}"))?;
+                        .map_err(|e| anyhow!("cannot create virtual MIDI port: {e}"))?;
                     Ok(Some(MidiOut {
                         conn,
-                        description: format!("virtueller Port „{CLIENT_NAME}“"),
+                        description: format!("virtual port \"{CLIENT_NAME}\""),
                     }))
                 }
                 #[cfg(not(unix))]
                 {
                     let _ = out;
                     Err(anyhow!(
-                        "virtuelle MIDI-Ports gibt es nur auf macOS und Linux"
+                        "virtual MIDI ports are only available on macOS and Linux"
                     ))
                 }
             }
@@ -80,12 +80,12 @@ impl MidiOut {
                             .map(|n| n.to_lowercase().contains(&needle))
                             .unwrap_or(false)
                     })
-                    .ok_or_else(|| anyhow!("MIDI-Port „{name}“ nicht gefunden"))?
+                    .ok_or_else(|| anyhow!("MIDI port \"{name}\" not found"))?
                     .clone();
                 let full = out.port_name(&port).unwrap_or_else(|_| name.clone());
                 let conn = out
                     .connect(&port, CLIENT_NAME)
-                    .map_err(|e| anyhow!("Verbindung zu „{full}“ fehlgeschlagen: {e}"))?;
+                    .map_err(|e| anyhow!("connecting to \"{full}\" failed: {e}"))?;
                 Ok(Some(MidiOut {
                     conn,
                     description: full,
@@ -98,7 +98,7 @@ impl MidiOut {
 impl MidiSink for MidiOut {
     fn send(&mut self, msg: &[u8]) {
         if let Err(e) = self.conn.send(msg) {
-            tracing::warn!("MIDI senden fehlgeschlagen: {e}");
+            tracing::warn!("sending MIDI failed: {e}");
         }
     }
 }

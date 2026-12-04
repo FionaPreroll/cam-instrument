@@ -1,12 +1,12 @@
-/// Ein Kamerabild als RGBA8, zeilenweise, ohne Padding.
+/// A camera frame as RGBA8, row by row, without padding.
 #[derive(Debug, Clone)]
 pub struct CameraFrame {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
-    /// Aufnahmezeitpunkt in Sekunden (siehe [`crate::time`]).
+    /// Capture time in seconds (see [`crate::time`]).
     pub ts: f64,
-    /// Fortlaufende Nummer des Bilds.
+    /// Sequence number of the frame.
     pub seq: u64,
 }
 
@@ -15,7 +15,7 @@ impl CameraFrame {
         self.width as f32 / self.height.max(1) as f32
     }
 
-    /// Einfarbiges Bild, z. B. als Platzhalter ohne Kamera.
+    /// Single-color frame, e.g. as a placeholder without a camera.
     pub fn solid(width: u32, height: u32, rgba: [u8; 4]) -> Self {
         let mut data = Vec::with_capacity((width * height * 4) as usize);
         for _ in 0..width * height {
@@ -30,7 +30,7 @@ impl CameraFrame {
         }
     }
 
-    /// Aus einem RGB8-Puffer.
+    /// From an RGB8 buffer.
     pub fn from_rgb(width: u32, height: u32, rgb: &[u8], ts: f64, seq: u64) -> Self {
         let mut rgba = Vec::with_capacity((width * height * 4) as usize);
         for px in rgb.as_chunks::<3>().0 {

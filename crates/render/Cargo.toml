@@ -1,6 +1,6 @@
 [package]
 name = "cam-render"
-description = "GPU-Darstellung (wgpu): Kamerabild, Saiten, Skelett, Partikel, Bloom"
+description = "GPU rendering (wgpu): camera image, strings, skeleton, particles, bloom"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

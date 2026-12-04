@@ -1,6 +1,6 @@
 [package]
 name = "cam-gesture"
-description = "Gestenerkennung (Pinch, Faust, offene Hand, ...) aus Hand-Landmarks"
+description = "Gesture recognition (pinch, fist, open hand, ...) from hand landmarks"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

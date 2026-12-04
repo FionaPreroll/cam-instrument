@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use tract_onnx::prelude::*;
 
-/// Welche der mitgelieferten Netze geladen werden.
+/// Which of the bundled networks are loaded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModelKind {
     PalmDetection,
@@ -28,12 +28,12 @@ impl ModelKind {
     }
 }
 
-/// Welche Inferenz-Bibliothek ein Modell ausführt.
+/// Which inference library runs a model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackendKind {
-    /// ONNX Runtime (schnell, braucht `libonnxruntime` zur Laufzeit).
+    /// ONNX Runtime (fast, needs `libonnxruntime` at run time).
     Ort,
-    /// tract (reines Rust, immer verfügbar).
+    /// tract (pure Rust, always available).
     Tract,
 }
 
@@ -43,21 +43,21 @@ enum Inner {
     Ort(parking_lot::Mutex<ort::session::Session>),
 }
 
-/// Ein geladenes Netz mit NHWC-Eingabe (1, N, N, 3), Werte 0..1.
+/// A loaded network with NHWC input (1, N, N, 3), values 0..1.
 pub struct Model {
     inner: Inner,
     size: usize,
 }
 
 impl Model {
-    /// Lädt ein Modell mit dem gewünschten Backend. Ist ONNX Runtime nicht
-    /// verfügbar, wird tract verwendet.
+    /// Loads a model with the requested backend. If ONNX Runtime is not
+    /// available, tract is used.
     pub fn load(kind: ModelKind, prefer: BackendKind) -> Result<Self> {
         #[cfg(feature = "ort")]
         if prefer == BackendKind::Ort {
             match ort_backend::load(kind) {
                 Ok(m) => return Ok(m),
-                Err(e) => tracing::debug!("ONNX Runtime nicht nutzbar, nehme tract: {e:#}"),
+                Err(e) => tracing::debug!("ONNX Runtime not usable, using tract: {e:#}"),
             }
         }
         let _ = prefer;
@@ -69,10 +69,10 @@ impl Model {
         let mut bytes = kind.bytes();
         let plan = tract_onnx::onnx()
             .model_for_read(&mut bytes)
-            .with_context(|| format!("Modell {kind:?} kann nicht gelesen werden"))?
+            .with_context(|| format!("cannot read model {kind:?}"))?
             .with_input_fact(0, f32::fact([1, size, size, 3]).into())?
             .into_optimized()
-            .with_context(|| format!("Modell {kind:?} kann nicht optimiert werden"))?
+            .with_context(|| format!("cannot optimise model {kind:?}"))?
             .into_runnable()?;
         Ok(Model {
             inner: Inner::Tract(plan),
@@ -92,7 +92,7 @@ impl Model {
         self.size
     }
 
-    /// Führt das Netz aus und gibt alle Ausgaben als flache `f32`-Vektoren zurück.
+    /// Runs the network and returns all outputs as flat `f32` vectors.
     pub fn run(&self, input: &[f32]) -> Result<Vec<Vec<f32>>> {
         match &self.inner {
             Inner::Tract(plan) => {
@@ -119,7 +119,7 @@ mod ort_backend {
 
     use super::{Inner, Model, ModelKind};
 
-    /// Kandidaten für `libonnxruntime`, in dieser Reihenfolge.
+    /// Candidates for `libonnxruntime`, in this order.
     fn candidates() -> Vec<PathBuf> {
         let mut c = Vec::new();
         if let Ok(p) = std::env::var("ORT_DYLIB_PATH")
@@ -155,19 +155,19 @@ mod ort_backend {
         c
     }
 
-    /// Initialisiert ONNX Runtime einmal pro Prozess.
+    /// Initialises ONNX Runtime once per process.
     fn init() -> Result<&'static PathBuf, String> {
         static INIT: OnceLock<Result<PathBuf, String>> = OnceLock::new();
         INIT.get_or_init(|| {
             let path = candidates()
                 .into_iter()
                 .find(|p| p.exists())
-                .ok_or_else(|| "keine libonnxruntime gefunden".to_string())?;
+                .ok_or_else(|| "no libonnxruntime found".to_string())?;
             let builder = std::panic::catch_unwind(|| ort::init_from(&path))
-                .map_err(|_| "ONNX Runtime ist inkompatibel".to_string())?
+                .map_err(|_| "ONNX Runtime is incompatible".to_string())?
                 .map_err(|e| format!("{}: {e}", path.display()))?;
             builder.with_name("cam-instrument").commit();
-            tracing::info!("ONNX Runtime geladen: {}", path.display());
+            tracing::info!("ONNX Runtime loaded: {}", path.display());
             Ok(path)
         })
         .as_ref()
@@ -190,8 +190,8 @@ mod ort_backend {
                 .map_err(|e| anyhow!("{e}"))?;
             Ok(builder.commit_from_memory(kind.bytes())?)
         };
-        let session = std::panic::catch_unwind(build)
-            .map_err(|_| anyhow!("ONNX Runtime ist abgestürzt"))??;
+        let session =
+            std::panic::catch_unwind(build).map_err(|_| anyhow!("ONNX Runtime crashed"))??;
         Ok(Model {
             inner: Inner::Ort(parking_lot::Mutex::new(session)),
             size,

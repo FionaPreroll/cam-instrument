@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Baut cam-instrument.app (macOS). Die App fragt beim ersten Start nach der
-# Kamera-Berechtigung. Liegt ONNX Runtime vor (z. B. `brew install onnxruntime`),
-# wird sie mit in die App gepackt.
+# Builds cam-instrument.app (macOS). The app asks for camera permission
+# on first launch. If ONNX Runtime is available (e.g. `brew install onnxruntime`),
+# it is bundled into the app.
 #
-#   scripts/macos-bundle.sh            # baut im Release-Modus und packt
-#   scripts/macos-bundle.sh --no-build # packt nur das vorhandene Release-Binary
+#   scripts/macos-bundle.sh            # release build, then package
+#   scripts/macos-bundle.sh --no-build # only package the existing release binary
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 if [[ "$(uname)" != "Darwin" ]]; then
-    echo "Dieses Skript ist nur für macOS." >&2
+    echo "This script is for macOS only." >&2
     exit 1
 fi
 
@@ -32,14 +32,14 @@ for candidate in "${ORT_DYLIB_PATH:-}" /opt/homebrew/lib/libonnxruntime.dylib /u
     fi
 done
 if [[ -n "$ort" ]]; then
-    # Symlinks auflösen, damit die echte Bibliothek kopiert wird.
+    # Resolve symlinks so that the real library is copied.
     cp -L "$ort" "$app/Contents/Frameworks/libonnxruntime.dylib"
     echo "ONNX Runtime eingepackt: $ort"
 else
-    echo "Hinweis: keine ONNX Runtime gefunden, die App nutzt tract (langsamer)."
-    echo "         Mit 'brew install onnxruntime' und erneutem Aufruf wird sie eingepackt."
+    echo "Note: no ONNX Runtime found, the app will use tract (slower)."
+    echo "      Run 'brew install onnxruntime' and this script again to bundle it."
 fi
 
-# Ad-hoc-Signatur, damit macOS die Kamera-Berechtigung der App zuordnet.
+# Ad-hoc signature so that macOS associates the camera permission with the app.
 codesign --force --deep --sign - "$app"
 echo "Fertig: $app"

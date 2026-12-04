@@ -1,4 +1,4 @@
-//! Kleine wgpu-Hilfsfunktionen.
+//! Small wgpu helpers.
 
 use wgpu::util::DeviceExt;
 
@@ -98,7 +98,7 @@ pub fn linear_sampler(device: &wgpu::Device) -> wgpu::Sampler {
     })
 }
 
-/// Additive Mischung (Licht addiert sich).
+/// Additive blending (light adds up).
 pub const ADDITIVE: wgpu::BlendState = wgpu::BlendState {
     color: wgpu::BlendComponent {
         src_factor: wgpu::BlendFactor::One,
@@ -112,7 +112,7 @@ pub const ADDITIVE: wgpu::BlendState = wgpu::BlendState {
     },
 };
 
-/// Pipeline für ein Vollbild-Dreieck.
+/// Pipeline for a fullscreen triangle.
 pub fn fullscreen_pipeline(
     device: &wgpu::Device,
     label: &str,
@@ -179,7 +179,7 @@ pub fn render_texture(
     (tex, view)
 }
 
-/// Ein Render-Pass, der ein Ziel optional löscht.
+/// A render pass that optionally clears its target.
 pub fn pass<'a>(
     encoder: &'a mut wgpu::CommandEncoder,
     label: &str,

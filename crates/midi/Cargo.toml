@@ -1,6 +1,6 @@
 [package]
 name = "cam-midi"
-description = "MIDI-Ausgang (virtueller Port oder bestehender Port) für cam-instrument"
+description = "MIDI output (virtual port or existing port) for cam-instrument"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

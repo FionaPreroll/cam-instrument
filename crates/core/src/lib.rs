@@ -1,10 +1,10 @@
-//! Gemeinsame Datentypen für alle Crates von cam-instrument.
+//! Shared data types for all cam-instrument crates.
 //!
-//! Koordinatensystem ("Aspekt-Raum"): y läuft von 0 (oben) bis 1 (unten),
-//! x von 0 (links) bis `aspect` (rechts), wobei `aspect = Breite / Höhe` des
-//! Kamerabilds ist. Dadurch sind Abstände in x und y gleich skaliert und die
-//! Geometrie (Abstände, Winkel) bleibt isotrop. Die Koordinaten sind bereits
-//! gespiegelt (Selfie-Ansicht), sobald sie die Vision-Stufe verlassen haben.
+//! Coordinate system ("aspect space"): y runs from 0 (top) to 1 (bottom),
+//! x from 0 (left) to `aspect` (right), where `aspect = width / height` of
+//! the camera frame. Distances in x and y are therefore scaled equally and
+//! geometry (distances, angles) stays isotropic. Coordinates are already
+//! mirrored (selfie view) once they leave the vision stage.
 
 pub mod hand;
 pub mod recording;

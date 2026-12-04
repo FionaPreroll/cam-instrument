@@ -2,10 +2,10 @@ use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
 
-/// Anzahl der Landmarks pro Hand (MediaPipe-Topologie).
+/// Number of landmarks per hand (MediaPipe topology).
 pub const NUM_LANDMARKS: usize = 21;
 
-/// Indizes der MediaPipe-Hand-Landmarks.
+/// Indices of the MediaPipe hand landmarks.
 pub mod lm {
     pub const WRIST: usize = 0;
     pub const THUMB_CMC: usize = 1;
@@ -29,11 +29,11 @@ pub mod lm {
     pub const PINKY_DIP: usize = 19;
     pub const PINKY_TIP: usize = 20;
 
-    /// Fingerspitzen von Daumen bis kleinem Finger.
+    /// Fingertips from thumb to pinky.
     pub const TIPS: [usize; 5] = [THUMB_TIP, INDEX_TIP, MIDDLE_TIP, RING_TIP, PINKY_TIP];
 }
 
-/// Knochen als Paare von Landmark-Indizes, zum Zeichnen des Skeletts.
+/// Bones as pairs of landmark indices, for drawing the skeleton.
 pub const BONES: [(usize, usize); 21] = [
     (0, 1),
     (1, 2),
@@ -58,7 +58,7 @@ pub const BONES: [(usize, usize); 21] = [
     (0, 17),
 ];
 
-/// Stabile Kennung einer getrackten Hand über mehrere Frames.
+/// Stable id of a tracked hand across frames.
 pub type HandId = u32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -77,35 +77,35 @@ impl Handedness {
     }
 }
 
-/// Eine erkannte Hand mit 21 Landmarks im Aspekt-Raum (siehe Crate-Doku).
+/// A detected hand with 21 landmarks in aspect space (see crate docs).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Hand {
     pub id: HandId,
     pub handedness: Handedness,
-    /// Konfidenz der Hand-Präsenz, 0..1.
+    /// Confidence that the hand is present, 0..1.
     pub score: f32,
     pub landmarks: [Vec3; NUM_LANDMARKS],
 }
 
 impl Hand {
-    /// Landmark als 2D-Punkt.
+    /// Landmark as a 2D point.
     #[inline]
     pub fn p(&self, i: usize) -> Vec2 {
         self.landmarks[i].truncate()
     }
 
-    /// Referenzgröße der Hand: Abstand Handgelenk zum Mittelfinger-Grundgelenk.
-    /// Alle Gesten-Schwellen werden relativ dazu angegeben, damit der Abstand
-    /// zur Kamera keine Rolle spielt.
+    /// Reference size of the hand: distance from wrist to middle finger MCP.
+    /// All gesture thresholds are relative to it so that the distance
+    /// to the camera does not matter.
     pub fn size(&self) -> f32 {
         let a = self.p(lm::WRIST).distance(self.p(lm::MIDDLE_MCP));
-        // Zusätzlich die Handbreite heranziehen, damit eine stark gekippte
-        // Hand nicht zu klein geschätzt wird.
+        // Also consider the palm width so that a strongly tilted
+        // hand is not underestimated.
         let b = self.p(lm::INDEX_MCP).distance(self.p(lm::PINKY_MCP)) * 1.3;
         a.max(b).max(1e-4)
     }
 
-    /// Mittelpunkt der Handfläche.
+    /// Center of the palm.
     pub fn palm_center(&self) -> Vec2 {
         (self.p(lm::WRIST)
             + self.p(lm::INDEX_MCP)
@@ -115,7 +115,7 @@ impl Hand {
             / 5.0
     }
 
-    /// Horizontal gespiegelte Kopie (x -> aspect - x), Händigkeit getauscht.
+    /// Horizontally mirrored copy (x -> aspect - x), handedness swapped.
     pub fn mirrored(&self, aspect: f32) -> Hand {
         let mut h = self.clone();
         for p in &mut h.landmarks {
@@ -126,15 +126,15 @@ impl Hand {
     }
 }
 
-/// Ergebnis der Handerkennung für ein Kamerabild.
+/// Hand detection result for one camera frame.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct HandFrame {
-    /// Zeitpunkt der Aufnahme des Kamerabilds in Sekunden (siehe [`crate::time`]).
+    /// Capture time of the camera frame in seconds (see [`crate::time`]).
     pub ts: f64,
-    /// Breite / Höhe des Kamerabilds.
+    /// Width / height of the camera frame.
     pub aspect: f32,
     pub hands: SmallVec<[Hand; 4]>,
-    /// Laufzeit der Handerkennung für dieses Bild in Millisekunden.
+    /// Hand detection run time for this frame in milliseconds.
     #[serde(default)]
     pub inference_ms: f32,
 }
@@ -153,7 +153,7 @@ impl HandFrame {
         self.hands.iter().find(|h| h.id == id)
     }
 
-    /// Horizontal gespiegelte Kopie.
+    /// Horizontally mirrored copy.
     pub fn mirrored(&self) -> HandFrame {
         HandFrame {
             ts: self.ts,

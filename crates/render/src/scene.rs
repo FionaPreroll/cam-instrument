@@ -1,57 +1,57 @@
 use cam_core::{Handedness, NUM_LANDMARKS};
 use glam::{Vec2, Vec3};
 
-/// Eine Saite, wie sie gezeichnet werden soll.
+/// A string as it should be drawn.
 #[derive(Debug, Clone, Copy)]
 pub struct StringVisual {
     pub id: u32,
     pub a: Vec2,
     pub b: Vec2,
-    /// 0 (tief) .. 1 (hoch), wählt die Farbe aus dem Verlauf.
+    /// 0 (low) .. 1 (high), picks the color from the gradient.
     pub pitch_t: f32,
-    /// Schwingungsenergie aus der Audio-Engine (0 = ruhig).
+    /// Vibration energy from the audio engine (0 = still).
     pub energy: f32,
-    /// Zeitpunkt (s) und Position (0..1) des letzten Anschlags.
+    /// Time (s) and position (0..1) of the last pluck.
     pub last_pluck: f32,
     pub pluck_t: f32,
-    /// Finger drückt die Saite aus (Position, Abstand).
+    /// Finger pushes the string out (position, distance).
     pub push: Option<(f32, f32)>,
-    /// Hervorheben (gegriffen), 0..1.
+    /// Highlight (grabbed), 0..1.
     pub highlight: f32,
-    /// Fortschritt des Löschens 0..1.
+    /// Deletion progress 0..1.
     pub delete: f32,
-    /// Vorschau beim Spannen.
+    /// Preview while stretching.
     pub preview: bool,
 }
 
-/// Eine Hand, wie sie gezeichnet werden soll.
+/// A hand as it should be drawn.
 #[derive(Debug, Clone, Copy)]
 pub struct HandVisual {
     pub landmarks: [Vec3; NUM_LANDMARKS],
     pub handedness: Handedness,
     pub pinching: bool,
-    /// Deckkraft (für Ein-/Ausblenden).
+    /// Opacity (for fading in and out).
     pub alpha: f32,
 }
 
-/// Alles, was in einem Bild gezeichnet wird.
+/// Everything drawn in one frame.
 #[derive(Debug, Clone, Default)]
 pub struct Scene {
-    /// Seitenverhältnis des Kamerabilds (Aspekt-Raum).
+    /// Aspect ratio of the camera image (aspect space).
     pub aspect: f32,
     pub strings: Vec<StringVisual>,
     pub hands: Vec<HandVisual>,
     pub show_skeleton: bool,
-    /// Sekunden seit Start.
+    /// Seconds since start.
     pub time: f32,
 }
 
-/// Punkte entlang einer schwingenden Saite.
+/// Points along a vibrating string.
 ///
-/// Die Form ist die Summe der ersten Schwingungsmoden, gewichtet wie bei
-/// einer an Position `pluck_t` gezupften Saite (sin(nπβ)/n²), mit der
-/// Energie aus der Audio-Engine als Amplitude. Visuell langsam (einige Hz),
-/// damit man das Schwingen sieht statt ein Flimmern.
+/// The shape is the sum of the first vibration modes, weighted like a
+/// string plucked at position `pluck_t` (sin(nπβ)/n²), with the
+/// energy from the audio engine as amplitude. Visually slow (a few Hz)
+/// so that you see the swinging instead of flicker.
 pub fn string_points(s: &StringVisual, time: f32, segments: usize) -> Vec<Vec2> {
     let len = s.a.distance(s.b).max(1e-4);
     let normal = (s.b - s.a).perp() / len;
@@ -70,7 +70,7 @@ pub fn string_points(s: &StringVisual, time: f32, segments: usize) -> Vec<Vec2> 
         }
         let mut d = y * amp;
         if let Some((pt, off)) = s.push {
-            // Finger drückt: Dreiecksform mit Spitze am Finger.
+            // Finger pushes: triangle shape with its peak at the finger.
             let pt = pt.clamp(0.02, 0.98);
             let tri = if x < pt {
                 x / pt

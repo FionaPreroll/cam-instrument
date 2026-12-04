@@ -1,11 +1,11 @@
 use serde::{Deserialize, Serialize};
 
-/// Ziel für rohe MIDI-Nachrichten.
+/// Destination for raw MIDI messages.
 pub trait MidiSink {
     fn send(&mut self, msg: &[u8]);
 }
 
-/// Speichert alle Nachrichten (für Tests).
+/// Stores all messages (for tests).
 #[derive(Debug, Default, Clone)]
 pub struct RecordingSink {
     pub messages: Vec<Vec<u8>>,
@@ -20,16 +20,16 @@ impl MidiSink for RecordingSink {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MidiConfig {
-    /// Kanal 0..15 (angezeigt als 1..16), ohne MPE.
+    /// Channel 0..15 (shown as 1..16), without MPE.
     pub channel: u8,
-    /// MPE: jede Saite bekommt einen eigenen Kanal (2..16), Pitch Bend und
-    /// Klangfarbe pro Saite getrennt.
+    /// MPE: each string gets its own channel (2..16), pitch bend and
+    /// timbre separately per string.
     pub mpe: bool,
-    /// Note-Off nach so vielen Sekunden, falls nicht vorher gedämpft.
+    /// Note off after this many seconds unless damped earlier.
     pub note_length: f32,
-    /// Zupfposition als CC 74 (Brillanz) senden.
+    /// Send the pluck position as CC 74 (brightness).
     pub brightness_cc: bool,
-    /// Pitch-Bend-Bereich in Halbtönen (Standard 2, MPE üblich 48).
+    /// Pitch bend range in semitones (default 2, MPE usually 48).
     pub bend_range: f32,
 }
 
@@ -53,7 +53,7 @@ struct Active {
     off_at: f64,
 }
 
-/// Übersetzt Anschläge in MIDI-Noten und plant die Note-Offs.
+/// Turns plucks into MIDI notes and schedules the note offs.
 pub struct MidiPlayer<S: MidiSink> {
     pub sink: S,
     pub config: MidiConfig,
@@ -80,7 +80,7 @@ impl<S: MidiSink> MidiPlayer<S> {
     }
 
     fn mpe_channel(&mut self, string: u32) -> u8 {
-        // Ein Kanal, den die Saite schon hat, sonst der nächste freie.
+        // A channel the string already has, else the next free one.
         if let Some(a) = self.active.iter().find(|a| a.string == string) {
             return a.channel;
         }
@@ -91,7 +91,7 @@ impl<S: MidiSink> MidiPlayer<S> {
                 return ch;
             }
         }
-        // Alle belegt: den ältesten Kanal wiederverwenden.
+        // All in use: reuse the oldest channel.
         let oldest = self
             .active
             .iter()
@@ -111,9 +111,9 @@ impl<S: MidiSink> MidiPlayer<S> {
             .retain(|x| !(x.string == a.string && x.channel == a.channel && x.note == a.note));
     }
 
-    /// Eine Saite wurde gezupft.
+    /// A string was plucked.
     ///
-    /// * `velocity` 0..1, `brightness` 0..1 (aus der Zupfposition)
+    /// * `velocity` 0..1, `brightness` 0..1 (from the pluck position)
     pub fn pluck(
         &mut self,
         string: u32,
@@ -123,7 +123,7 @@ impl<S: MidiSink> MidiPlayer<S> {
         brightness: f32,
         now: f64,
     ) {
-        // Klingt die Saite noch, erst beenden (wie bei einer echten Saite).
+        // If the string is still sounding, end it first (like a real string).
         if let Some(prev) = self.active.iter().find(|a| a.string == string).copied() {
             self.note_off(prev);
         }
@@ -154,7 +154,7 @@ impl<S: MidiSink> MidiPlayer<S> {
         });
     }
 
-    /// Saite gedämpft oder entfernt: Note sofort beenden.
+    /// String damped or removed: end the note immediately.
     pub fn stop_string(&mut self, string: u32) {
         let ended: Vec<Active> = self
             .active
@@ -167,7 +167,7 @@ impl<S: MidiSink> MidiPlayer<S> {
         }
     }
 
-    /// Fällige Note-Offs senden. Regelmäßig aufrufen.
+    /// Send due note offs. Call regularly.
     pub fn tick(&mut self, now: f64) {
         let due: Vec<Active> = self
             .active
@@ -180,7 +180,7 @@ impl<S: MidiSink> MidiPlayer<S> {
         }
     }
 
-    /// Alle Noten aus (z. B. beim Beenden).
+    /// All notes off (e.g. on exit).
     pub fn all_notes_off(&mut self) {
         let all: Vec<Active> = std::mem::take(&mut self.active);
         for a in &all {
@@ -268,9 +268,9 @@ mod tests {
         assert_ne!(ons[0][0] & 0x0F, ons[1][0] & 0x0F);
         assert!(
             ons.iter().all(|m| m[0] & 0x0F != 0),
-            "Masterkanal bleibt frei"
+            "master channel stays free"
         );
-        // 25 Cent bei ±48 Halbtönen.
+        // 25 cents at ±48 semitones.
         let bend = &p.sink.messages[0];
         assert_eq!(bend[0] & 0xF0, 0xE0);
         let v = bend[1] as i32 | (bend[2] as i32) << 7;

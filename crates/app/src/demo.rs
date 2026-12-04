@@ -1,5 +1,5 @@
-//! Demo-Modus: synthetische Hände spielen ein kurzes Stück, ganz ohne Kamera.
-//! Gut zum Ausprobieren von Klang, MIDI und Optik.
+//! Demo mode: synthetic hands play a short piece, no camera needed.
+//! Handy for trying out sound, MIDI and visuals.
 
 use cam_core::synth::SynthHand;
 use cam_core::{HandFrame, Handedness};
@@ -48,7 +48,7 @@ fn hidden(t: f32, anchor: Anchor) -> Key {
     }
 }
 
-/// Handgelenk, damit der Ankerpunkt an der gewünschten Stelle liegt.
+/// Place the wrist so that the anchor point ends up at the requested position.
 fn wrist_for(base: SynthHand, k: &Key) -> SynthHand {
     let h = SynthHand {
         pinch: k.pinch,
@@ -103,7 +103,7 @@ fn sample(base: SynthHand, keys: &[Key], t: f32) -> Option<SynthHand> {
             ..ha
         });
     }
-    // Pinch und Beugung linear, Position mit weicher Kurve.
+    // Pinch and curl linear, position with a smooth curve.
     let lin = ((t - a.t) / (b.t - a.t).max(1e-4)).clamp(0.0, 1.0);
     Some(SynthHand {
         wrist: ha.wrist.lerp(hb.wrist, x),
@@ -131,19 +131,19 @@ fn span_keys(start: f32, y: f32, x0: f32, x1: f32, left: bool) -> Vec<Key> {
 fn script() -> (Vec<Key>, Vec<Key>) {
     let mut left = vec![hidden(0.0, Anchor::Pinch(Vec2::new(0.8, 0.9)))];
     let mut right = vec![hidden(0.0, Anchor::Pinch(Vec2::new(1.0, 0.9)))];
-    // Drei Saiten spannen.
+    // Stretch three strings.
     let strings = [(0.32, 0.35, 1.45), (0.48, 0.5, 1.3), (0.64, 0.65, 1.15)];
     for (i, (y, x0, x1)) in strings.iter().enumerate() {
         let s = 0.8 + i as f32 * 2.1;
         left.extend(span_keys(s, *y, *x0, *x1, true));
         right.extend(span_keys(s, *y, *x0, *x1, false));
     }
-    // Linke Hand geht, rechte zupft.
+    // Left hand leaves, right hand plucks.
     left.push(hidden(7.6, Anchor::Pinch(Vec2::new(0.35, 0.8))));
     let ix = |x: f32, y: f32| Anchor::Index(Vec2::new(x, y));
     let mut t = 7.4;
     right.push(key(t, ix(1.0, 0.2), 0.0, POINT));
-    // Langsam durch alle Saiten (leise), schnell zurück (laut).
+    // Slowly through all strings (soft), quickly back (loud).
     t += 0.5;
     right.push(key(t, ix(0.95, 0.22), 0.0, POINT));
     t += 1.6;
@@ -152,7 +152,7 @@ fn script() -> (Vec<Key>, Vec<Key>) {
     right.push(key(t, ix(0.92, 0.78), 0.0, POINT));
     t += 0.22;
     right.push(key(t, ix(0.9, 0.2), 0.0, POINT));
-    // Einzelne Saiten anzupfen.
+    // Pluck single strings.
     for (i, (y, x0, x1)) in strings.iter().enumerate() {
         let x = x0 + (x1 - x0) * (0.25 + 0.2 * i as f32);
         t += 0.35;
@@ -167,7 +167,7 @@ fn script() -> (Vec<Key>, Vec<Key>) {
         t += 0.09;
         right.push(key(t, ix(x, y - 0.06), 0.0, POINT));
     }
-    // Strummen mit offener Hand.
+    // Strum with an open hand.
     let pi = |x: f32, y: f32| Anchor::Index(Vec2::new(x, y));
     t += 0.4;
     right.push(key(t, pi(0.85, 0.22), 0.0, OPEN));
@@ -178,7 +178,7 @@ fn script() -> (Vec<Key>, Vec<Key>) {
         t += 0.25;
         right.push(key(t, pi(0.85 + 0.03 * k as f32, y), 0.0, OPEN));
     }
-    // Faust auf die mittlere Saite: löschen.
+    // Fist on the middle string: delete it.
     t += 0.4;
     right.push(key(t, Anchor::Palm(Vec2::new(0.95, 0.4)), 0.0, FIST));
     t += 0.4;
@@ -206,8 +206,8 @@ impl Default for Demo {
 }
 
 impl Demo {
-    /// Hände zum Zeitpunkt `t` (Sekunden, läuft in einer Schleife).
-    /// Liefert außerdem, ob gerade eine neue Runde begonnen hat.
+    /// Hands at time `t` (seconds, loops).
+    /// The loop index tells when a new round starts.
     pub fn frame(&self, t: f64) -> HandFrame {
         let lt = (t % LOOP as f64) as f32;
         let mut f = HandFrame::empty(t, ASPECT);
@@ -253,8 +253,8 @@ mod tests {
             }
             t += 1.0 / 60.0;
         }
-        assert_eq!(added, 3, "Saiten gespannt");
-        assert!(plucks >= 15, "nur {plucks} Anschläge");
-        assert_eq!(removed, 1, "Saite gelöscht");
+        assert_eq!(added, 3, "strings stretched");
+        assert!(plucks >= 15, "only {plucks} plucks");
+        assert_eq!(removed, 1, "string deleted");
     }
 }

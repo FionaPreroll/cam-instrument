@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Linux-Abhängigkeiten
+      - name: Linux dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -32,7 +32,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Formatierung
+      - name: Formatting
         if: runner.os == 'Linux'
         run: cargo fmt --all --check
 
@@ -45,7 +45,7 @@ jobs:
       - name: Release-Build
         run: cargo build --release --workspace
 
-      - name: macOS-App packen
+      - name: Package macOS app
         if: runner.os == 'macOS'
         run: scripts/macos-bundle.sh --no-build
 

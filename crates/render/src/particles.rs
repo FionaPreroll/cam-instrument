@@ -1,7 +1,7 @@
 use crate::HDR_FORMAT;
 use crate::gpu;
 
-/// Ein Partikel, genau wie im Shader (48 Bytes).
+/// A particle, exactly as in the shader (48 bytes).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Particle {
@@ -25,8 +25,8 @@ struct Sim {
 
 pub const CAPACITY: usize = 32768;
 
-/// Partikelsystem: Simulation im Compute-Shader, neue Partikel werden in
-/// einen Ringpuffer geschrieben.
+/// Particle system: simulation in a compute shader, new particles are written
+/// into a ring buffer.
 pub struct Particles {
     buffer: wgpu::Buffer,
     sim: wgpu::Buffer,
@@ -164,7 +164,7 @@ impl Particles {
         }
     }
 
-    /// Neue Partikel hochladen und alle einen Schritt weiterbewegen.
+    /// Upload new particles and advance all of them by one step.
     pub fn update(
         &mut self,
         queue: &wgpu::Queue,

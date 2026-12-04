@@ -1,6 +1,6 @@
 [package]
 name = "cam-instrument"
-description = "Saiten, Tonhöhe und Zupf-Erkennung (reine Logik, ohne I/O)"
+description = "Strings, pitch and pluck detection (pure logic, no I/O)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

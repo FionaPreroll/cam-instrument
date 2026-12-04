@@ -1,4 +1,4 @@
-// HDR-Bild + Bloom, Tonemapping, Ausgabe.
+// HDR image + bloom, tone mapping, output.
 
 @group(0) @binding(0) var hdr: texture_2d<f32>;
 @group(0) @binding(1) var bloom: texture_2d<f32>;
@@ -27,7 +27,7 @@ fn vs_main(@builtin(vertex_index) i: u32) -> VsOut {
     return out;
 }
 
-// ACES-Näherung (Narkowicz).
+// ACES approximation (Narkowicz).
 fn aces(x: vec3f) -> vec3f {
     let a = 2.51;
     let b = 0.03;

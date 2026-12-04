@@ -1,8 +1,8 @@
-//! Kern des Instruments: Saiten aufspannen, Tonhöhe aus der Länge,
-//! Zupf-Erkennung mit Anschlagsgeschwindigkeit.
+//! Core of the instrument: stretching strings, pitch from length,
+//! pluck detection with pluck speed.
 //!
-//! Alles hier ist reine Logik ohne Kamera, GPU oder Audio und deshalb
-//! vollständig mit synthetischen oder aufgezeichneten Händen testbar.
+//! Everything here is pure logic without camera, GPU or audio and therefore
+//! fully testable with synthetic or recorded hands.
 
 pub mod geometry;
 pub mod instrument;

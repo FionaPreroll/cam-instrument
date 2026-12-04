@@ -1,14 +1,14 @@
-//! Handtracking mit den MediaPipe-Hands-Modellen (Palm Detection und Hand
-//! Landmark), ausgeführt mit `tract` (reines Rust, keine nativen
-//! Abhängigkeiten).
+//! Hand tracking with the MediaPipe Hands models (palm detection and hand
+//! landmarks), run with ONNX Runtime or `tract` (pure Rust, no native
+//! dependencies).
 //!
-//! Die Pipeline entspricht der von MediaPipe:
-//! 1. Palm Detection auf dem ganzen (letterboxed) Bild, nur wenn weniger
-//!    Hände getrackt werden als erlaubt.
-//! 2. Aus jeder Handfläche wird ein gedrehtes Rechteck (ROI) berechnet und
-//!    als 224×224-Ausschnitt an das Landmark-Modell gegeben.
-//! 3. Im nächsten Bild kommt die ROI direkt aus den Landmarks, der Detektor
-//!    wird übersprungen.
+//! The pipeline matches MediaPipe's:
+//! 1. Palm detection on the whole (letterboxed) image, only while fewer
+//!    hands are tracked than allowed.
+//! 2. Each palm yields a rotated rectangle (ROI), which is passed as a
+//!    224×224 crop to the landmark model.
+//! 3. In the next frame the ROI comes straight from the landmarks and the
+//!    detector is skipped.
 
 mod anchors;
 mod backend;

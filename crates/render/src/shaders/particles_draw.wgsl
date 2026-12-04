@@ -1,4 +1,4 @@
-// Partikel zeichnen.
+// Draw particles.
 
 struct Particle {
     pos: vec2f,
@@ -36,7 +36,7 @@ fn vs_draw(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> 
     }
     let k = clamp(p.life / max(p.max_life, 1e-4), 0.0, 1.0);
     let size = p.size * (0.35 + 0.65 * k);
-    // In Bewegungsrichtung leicht gestreckt.
+    // Slightly stretched in the direction of motion.
     let speed = length(p.vel);
     var dir = vec2f(1.0, 0.0);
     if (speed > 1e-5) {

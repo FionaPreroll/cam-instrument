@@ -1,12 +1,12 @@
-// Leuchtende Linien und Punkte (Saiten, Knochen, Gelenke) als Instanzen.
+// Glowing lines and points (strings, bones, joints) as instances.
 
 @group(0) @binding(0) var<uniform> view: View;
 
 struct Inst {
     @location(0) p0: vec2f,
     @location(1) p1: vec2f,
-    @location(2) color: vec4f,   // rgb * Intensität (HDR), a = Deckkraft
-    @location(3) width: vec4f,   // x = halbe Kernbreite, y = Glühradius, z = 1: ohne Kappen (Polylinie)
+    @location(2) color: vec4f,   // rgb * intensity (HDR), a = opacity
+    @location(3) width: vec4f,   // x = half core width, y = glow radius, z = 1: no caps (polyline)
 };
 
 struct VsOut {
@@ -29,13 +29,13 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: Inst) -> VsOut {
     }
     let nrm = vec2f(-dir.y, dir.x);
     let ext = max(inst.width.y, inst.width.x) + view.px * 2.0;
-    // Zwei Dreiecke: Ecken (0,0) (1,0) (0,1) (0,1) (1,0) (1,1)
+    // Two triangles: corners (0,0) (1,0) (0,1) (0,1) (1,0) (1,1)
     var corner = array<vec2f, 6>(
         vec2f(0.0, -1.0), vec2f(1.0, -1.0), vec2f(0.0, 1.0),
         vec2f(0.0, 1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0),
     );
     let c = corner[vi];
-    // Segmente einer Polylinie überlappen sich nicht (sonst addiert sich das Glühen).
+    // Segments of a polyline do not overlap (otherwise the glow adds up).
     let cap = select(ext, 0.0, inst.width.z > 0.5);
     let base = select(inst.p0 - dir * cap, inst.p1 + dir * cap, c.x > 0.5);
     let local = base + nrm * ext * c.y;

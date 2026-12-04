@@ -1,4 +1,4 @@
-// Kamerabild als Hintergrund, eingefärbt nach Farbschema.
+// Camera image as background, tinted according to the theme.
 
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var cam_tex: texture_2d<f32>;
@@ -6,9 +6,9 @@
 @group(0) @binding(3) var<uniform> bg: Background;
 
 struct Background {
-    color: vec4f,      // Farbe außerhalb des Kamerabilds
-    tint: vec4f,       // rgb = Tönung, a = Stärke der Tönung
-    params: vec4f,     // x = Helligkeit, y = Entsättigung, z = Kamera vorhanden, w = Vignette
+    color: vec4f,      // color outside the camera image
+    tint: vec4f,       // rgb = tint, a = tint strength
+    params: vec4f,     // x = brightness, y = desaturation, z = camera present, w = vignette
 };
 
 struct VsOut {
@@ -44,7 +44,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
         c = mix(c, vec3f(lum), bg.params.y);
         c = mix(c, lum * bg.tint.rgb * 2.0, bg.tint.a);
         c = c * bg.params.x;
-        // Leichte Vignette im Kamerabild.
+        // Slight vignette in the camera image.
         let d = length((uv - 0.5) * vec2f(1.0, 0.8));
         c = c * (1.0 - bg.params.w * smoothstep(0.35, 0.85, d));
         col = c;

@@ -1,4 +1,4 @@
-//! Kleiner Stereo-Hall nach Freeverb (Kammfilter plus Allpässe).
+//! Small stereo reverb after Freeverb (comb filters plus allpasses).
 
 const COMB: [usize; 6] = [1116, 1188, 1277, 1356, 1422, 1491];
 const ALLPASS: [usize; 3] = [556, 441, 341];
@@ -82,7 +82,7 @@ impl Reverb {
         }
     }
 
-    /// Mono rein, Stereo raus.
+    /// Mono in, stereo out.
     #[inline]
     pub fn process(&mut self, x: f32) -> [f32; 2] {
         let input = x * 0.015;

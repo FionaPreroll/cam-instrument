@@ -5,20 +5,20 @@ use glam::{Vec2, Vec3};
 use crate::backend::{BackendKind, Model, ModelKind};
 use crate::roi::{RotRect, normalize_angle, warp_to_tensor};
 
-/// Ergebnis des Landmark-Modells für eine ROI, in Pixelkoordinaten.
+/// Output of the landmark model for one ROI, in pixel coordinates.
 #[derive(Debug, Clone)]
 pub struct LandmarkResult {
-    /// x, y in Bildpixeln; z relativ zum Handgelenk, gleiche Skala wie x.
+    /// x, y in image pixels; z relative to the wrist, same scale as x.
     pub landmarks: [Vec3; NUM_LANDMARKS],
-    /// Wahrscheinlichkeit, dass tatsächlich eine Hand im Ausschnitt ist.
+    /// Probability that there really is a hand in the crop.
     pub presence: f32,
-    /// Wahrscheinlichkeit für eine rechte Hand (im ungespiegelten Bild).
+    /// Probability of a right hand (in the unmirrored image).
     pub right: f32,
 }
 
 impl LandmarkResult {
-    /// ROI für das nächste Bild, wie MediaPipes `HandLandmarksToRectCalculator`
-    /// (gefolgt von Skalierung 2,0 und Verschiebung −0,1).
+    /// ROI for the next frame, like MediaPipe's `HandLandmarksToRectCalculator`
+    /// (followed by scaling by 2.0 and a shift of −0.1).
     pub fn next_roi(&self) -> RotRect {
         let p = |i: usize| self.landmarks[i].truncate();
         let p0 = p(lm::WRIST);
@@ -79,7 +79,7 @@ impl LandmarkModel {
         self.model.backend()
     }
 
-    /// Läuft mit `&self`, damit mehrere Hände parallel ausgewertet werden können.
+    /// Runs with `&self` so that several hands can be evaluated in parallel.
     pub fn run(&self, frame: &CameraFrame, roi: &RotRect) -> Result<LandmarkResult> {
         let size = self.model.input_size();
         let mut buf = Vec::new();
@@ -87,12 +87,12 @@ impl LandmarkModel {
         let out = self.model.run(&buf)?;
         anyhow::ensure!(
             out.len() == 4,
-            "Landmark-Modell liefert {} Ausgaben",
+            "landmark model returns {} outputs",
             out.len()
         );
-        // Ausgaben: [0] Landmarks (63), [1] Präsenz, [2] Händigkeit, [3] Welt-Landmarks.
+        // Outputs: [0] landmarks (63), [1] presence, [2] handedness, [3] world landmarks.
         let raw = &out[0];
-        anyhow::ensure!(raw.len() == 63, "unerwartete Landmark-Ausgabe");
+        anyhow::ensure!(raw.len() == 63, "unexpected landmark output");
         let s = size as f32;
         let mut landmarks = [Vec3::ZERO; NUM_LANDMARKS];
         for (i, l) in landmarks.iter_mut().enumerate() {
@@ -108,7 +108,7 @@ impl LandmarkModel {
     }
 }
 
-/// Manche Konvertierungen liefern Logits, manche Wahrscheinlichkeiten.
+/// Some conversions output logits, some probabilities.
 fn prob(x: f32) -> f32 {
     if (0.0..=1.0).contains(&x) {
         x

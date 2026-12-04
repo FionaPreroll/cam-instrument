@@ -6,20 +6,20 @@ use crate::anchors::{Anchor, palm_anchors};
 use crate::backend::{BackendKind, Model, ModelKind};
 use crate::roi::{RotRect, iou, normalize_angle, warp_to_tensor};
 
-/// Eine erkannte Handfläche in Pixelkoordinaten.
+/// A detected palm in pixel coordinates.
 #[derive(Debug, Clone)]
 pub struct PalmDetection {
-    /// Achsenparalleles Rechteck um die Handfläche.
+    /// Axis-aligned rectangle around the palm.
     pub center: Vec2,
     pub size: Vec2,
-    /// 7 Keypoints: 0 Handgelenk, 2 Mittelfinger-Grundgelenk, ...
+    /// 7 keypoints: 0 wrist, 2 middle finger MCP, ...
     pub keypoints: [Vec2; 7],
     pub score: f32,
 }
 
 impl PalmDetection {
-    /// ROI für das Landmark-Modell, wie MediaPipe sie aus einer Handfläche
-    /// berechnet (gedreht Richtung Finger, nach oben verschoben, 2,6-fach).
+    /// ROI for the landmark model, as MediaPipe computes it from a palm
+    /// (rotated towards the fingers, shifted up, scaled 2.6x).
     pub fn roi(&self) -> RotRect {
         let p0 = self.keypoints[0];
         let p2 = self.keypoints[2];
@@ -67,7 +67,7 @@ impl PalmDetector {
     pub fn detect(&mut self, frame: &CameraFrame) -> Result<Vec<PalmDetection>> {
         let size = self.model.input_size();
         let side = frame.width.max(frame.height) as f32;
-        // Letterbox: ganzes Bild in ein Quadrat einpassen.
+        // Letterbox: fit the whole image into a square.
         let letterbox = RotRect {
             center: Vec2::new(frame.width as f32 * 0.5, frame.height as f32 * 0.5),
             w: side,
@@ -84,7 +84,7 @@ impl PalmDetector {
         let n = self.anchors.len();
         anyhow::ensure!(
             scores.len() == n && regs.len() == n * 18,
-            "unerwartete Ausgabeform"
+            "unexpected output shape"
         );
         let s = size as f32;
         let mut dets = Vec::new();
@@ -116,8 +116,8 @@ fn sigmoid(x: f32) -> f32 {
     1.0 / (1.0 + (-x).exp())
 }
 
-/// Gewichtete Non-Maximum-Suppression wie in MediaPipe: überlappende
-/// Detektionen werden nach Score gewichtet gemittelt.
+/// Weighted non-maximum suppression as in MediaPipe: overlapping
+/// detections are averaged weighted by score.
 fn weighted_nms(mut dets: Vec<PalmDetection>, threshold: f32) -> Vec<PalmDetection> {
     dets.sort_by(|a, b| b.score.total_cmp(&a.score));
     let mut out = Vec::new();

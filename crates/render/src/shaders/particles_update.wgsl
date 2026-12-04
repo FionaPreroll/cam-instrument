@@ -1,4 +1,4 @@
-// GPU-Partikel: Compute-Shader zum Bewegen, Instanzen zum Zeichnen.
+// GPU particles: compute shader for motion, instances for drawing.
 
 struct Particle {
     pos: vec2f,
@@ -31,7 +31,7 @@ fn update(@builtin(global_invocation_id) id: vec3u) {
     }
     p.vel = p.vel * exp(-p.drag * sim.dt);
     p.vel.y = p.vel.y + sim.gravity * sim.dt;
-    // Leichtes Flirren.
+    // Slight flicker.
     let s = sin(sim.time * 7.0 + f32(id.x) * 1.7) * 0.02;
     p.vel.x = p.vel.x + s * sim.dt;
     p.pos = p.pos + p.vel * sim.dt;

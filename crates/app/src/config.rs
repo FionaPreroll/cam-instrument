@@ -1,4 +1,4 @@
-//! Einstellungen, die zwischen zwei Starts erhalten bleiben.
+//! Settings that persist between runs.
 
 use std::path::PathBuf;
 
@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum ModelChoice {
-    /// Volles Modell mit ONNX Runtime, leichtes mit tract.
+    /// Full model with ONNX Runtime, lite model with tract.
     #[default]
     Auto,
     Full,
@@ -19,7 +19,7 @@ pub enum ModelChoice {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum BackendChoice {
-    /// ONNX Runtime, falls installiert, sonst tract.
+    /// ONNX Runtime if installed, otherwise tract.
     #[default]
     Auto,
     Tract,
@@ -32,7 +32,7 @@ pub struct CameraConfig {
     pub width: u32,
     pub height: u32,
     pub fps: u32,
-    /// Selfie-Ansicht (gespiegelt).
+    /// Selfie view (mirrored).
     pub mirror: bool,
 }
 
@@ -42,7 +42,7 @@ impl Default for CameraConfig {
             index: 0,
             width: 1280,
             height: 720,
-            fps: 60,
+            fps: 30,
             mirror: true,
         }
     }
@@ -51,10 +51,12 @@ impl Default for CameraConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TrackingConfig {
-    pub max_hands: usize,
+    /// Number of players (two hands each). With one player, hands of
+    /// other people and hand-like objects are ignored.
+    pub players: usize,
     pub model: ModelChoice,
     pub backend: BackendChoice,
-    /// Glättung: kleiner = ruhiger, größer = direkter.
+    /// Smoothing: smaller = steadier, larger = more direct.
     pub smoothing_min_cutoff: f32,
     pub smoothing_beta: f32,
 }
@@ -62,7 +64,7 @@ pub struct TrackingConfig {
 impl Default for TrackingConfig {
     fn default() -> Self {
         TrackingConfig {
-            max_hands: 2,
+            players: 1,
             model: ModelChoice::Auto,
             backend: BackendChoice::Auto,
             smoothing_min_cutoff: 1.2,
@@ -78,7 +80,7 @@ pub struct AudioConfig {
     pub volume: f32,
     pub reverb: f32,
     pub body: f32,
-    /// Puffergröße in Samples (kleiner = weniger Latenz).
+    /// Buffer size in samples (smaller = less latency).
     pub buffer: u32,
 }
 
@@ -116,7 +118,7 @@ pub struct VisualConfig {
     pub theme: String,
     pub show_skeleton: bool,
     pub show_labels: bool,
-    /// Statuszeile oben links.
+    /// Status panel in the top left.
     pub show_status: bool,
     pub bloom: bool,
     pub particles: f32,
@@ -147,7 +149,7 @@ pub struct AppConfig {
     pub visual: VisualConfig,
 }
 
-/// Verzeichnis für Einstellungen, Saiten und eigene Farbschemata.
+/// Directory for settings, strings and custom themes.
 pub fn config_dir() -> Option<PathBuf> {
     directories::ProjectDirs::from("de", "cam-instrument", "cam-instrument")
         .map(|d| d.config_dir().to_path_buf())
@@ -166,7 +168,7 @@ impl AppConfig {
             Ok(text) => match toml::from_str(&text) {
                 Ok(c) => c,
                 Err(e) => {
-                    tracing::warn!("{} ist ungültig, nehme Standardwerte: {e}", path.display());
+                    tracing::warn!("{} is invalid, using defaults: {e}", path.display());
                     AppConfig::default()
                 }
             },
@@ -201,8 +203,8 @@ mod tests {
 
     #[test]
     fn partial_config_uses_defaults() {
-        let c: AppConfig = toml::from_str("[visual]\ntheme = \"Eis\"\n").unwrap();
-        assert_eq!(c.visual.theme, "Eis");
+        let c: AppConfig = toml::from_str("[visual]\ntheme = \"Ice\"\n").unwrap();
+        assert_eq!(c.visual.theme, "Ice");
         assert_eq!(c.camera, CameraConfig::default());
     }
 }

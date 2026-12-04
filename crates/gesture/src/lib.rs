@@ -1,7 +1,7 @@
-//! Regelbasierte Gestenerkennung auf MediaPipe-Landmarks.
+//! Rule-based gesture recognition on MediaPipe landmarks.
 //!
-//! Alle Schwellen sind relativ zur Handgröße ([`Hand::size`]) angegeben,
-//! damit der Abstand zur Kamera keine Rolle spielt.
+//! All thresholds are relative to the hand size ([`Hand::size`])
+//! so that the distance to the camera does not matter.
 
 use std::collections::HashMap;
 
@@ -13,15 +13,15 @@ use serde::{Deserialize, Serialize};
 pub enum Gesture {
     #[default]
     None,
-    /// Daumen- und Zeigefingerspitze berühren sich.
+    /// Thumb and index fingertips touch.
     Pinch,
-    /// Alle Finger gestreckt.
+    /// All fingers extended.
     OpenPalm,
-    /// Alle Finger gebeugt.
+    /// All fingers curled.
     Fist,
-    /// Nur der Zeigefinger ist gestreckt.
+    /// Only the index finger is extended.
     Point,
-    /// Daumen nach oben, Rest gebeugt.
+    /// Thumb up, the rest curled.
     ThumbsUp,
 }
 
@@ -30,21 +30,21 @@ impl Gesture {
         match self {
             Gesture::None => "–",
             Gesture::Pinch => "Pinch",
-            Gesture::OpenPalm => "Offene Hand",
-            Gesture::Fist => "Faust",
-            Gesture::Point => "Zeigen",
-            Gesture::ThumbsUp => "Daumen hoch",
+            Gesture::OpenPalm => "Open hand",
+            Gesture::Fist => "Fist",
+            Gesture::Point => "Point",
+            Gesture::ThumbsUp => "Thumbs up",
         }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct GestureConfig {
-    /// Pinch beginnt unterhalb dieses Abstands (in Handgrößen).
+    /// Pinch starts below this distance (in hand sizes).
     pub pinch_on: f32,
-    /// Pinch endet erst oberhalb dieses Abstands (Hysterese).
+    /// Pinch only ends above this distance (hysteresis).
     pub pinch_off: f32,
-    /// So viele Bilder muss eine Geste stabil sein, bevor sie gilt.
+    /// A gesture must be stable for this many frames before it counts.
     pub stable_frames: u32,
 }
 
@@ -58,23 +58,23 @@ impl Default for GestureConfig {
     }
 }
 
-/// Erkannter Zustand einer Hand in einem Bild.
+/// Recognised state of a hand in one frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HandState {
     pub id: HandId,
     pub gesture: Gesture,
-    /// Pinch aktiv (mit Hysterese).
+    /// Pinch active (with hysteresis).
     pub pinching: bool,
-    /// Pinch hat in diesem Bild begonnen.
+    /// Pinch started in this frame.
     pub pinch_started: bool,
-    /// Pinch wurde in diesem Bild gelöst.
+    /// Pinch was released in this frame.
     pub pinch_released: bool,
-    /// Mitte zwischen Daumen- und Zeigefingerspitze.
+    /// Midpoint between thumb and index fingertips.
     pub pinch_point: Vec2,
-    /// Abstand Daumen–Zeigefinger in Handgrößen.
+    /// Thumb–index distance in hand sizes.
     pub pinch_distance: f32,
     pub size: f32,
-    /// Gestreckte Finger (Daumen bis kleiner Finger).
+    /// Extended fingers (thumb to pinky).
     pub extended: [bool; 5],
     pub palm_center: Vec2,
 }
@@ -88,7 +88,7 @@ struct Track {
     candidate_frames: u32,
 }
 
-/// Verfolgt Gesten pro Hand über mehrere Bilder.
+/// Tracks gestures per hand across frames.
 #[derive(Debug, Default)]
 pub struct GestureRecognizer {
     pub config: GestureConfig,
@@ -118,9 +118,9 @@ impl GestureRecognizer {
     }
 }
 
-/// Ist ein Finger (1 = Zeige- bis 4 = kleiner Finger) gestreckt?
+/// Is a finger (1 = index to 4 = pinky) extended?
 fn finger_extended(hand: &Hand, finger: usize) -> bool {
-    let base = 1 + finger * 4; // MCP-Index
+    let base = 1 + finger * 4; // MCP index
     let (mcp, pip, dip, tip) = (
         hand.p(base),
         hand.p(base + 1),
@@ -152,7 +152,7 @@ fn classify(hand: &Hand, extended: &[bool; 5]) -> Gesture {
     let fingers = extended[1..].iter().filter(|e| **e).count();
     let s = hand.size();
     if fingers == 0 {
-        // Daumenspitze ist der höchste Punkt der Hand und zeigt nach oben.
+        // The thumb tip is the highest point of the hand and points up.
         let tip = hand.p(lm::THUMB_TIP);
         let highest = (0..21)
             .filter(|i| *i != lm::THUMB_TIP)
@@ -175,16 +175,16 @@ fn classify(hand: &Hand, extended: &[bool; 5]) -> Gesture {
 fn analyze(hand: &Hand, t: &mut Track, cfg: &GestureConfig) -> HandState {
     let size = hand.size();
     let pinch_distance = hand.p(lm::THUMB_TIP).distance(hand.p(lm::INDEX_TIP)) / size;
-    // Bei einer Faust liegen Daumen und Zeigefinger auch nah beieinander,
-    // der Zeigefinger ist dann aber ganz eingerollt. Ein Pinch braucht einen
-    // halb gestreckten Zeigefinger.
+    // In a fist the thumb and index finger are also close together,
+    // but the index finger is fully curled. A pinch needs a
+    // half-extended index finger.
     let index_reach = hand.p(lm::WRIST).distance(hand.p(lm::INDEX_TIP)) / size;
     let pinch_possible = index_reach > 0.9;
 
-    // Pinch mit Hysterese und Mindestdauer.
+    // Pinch with hysteresis and a minimum duration.
     let was = t.pinching;
     if t.pinching {
-        // Endet auch, wenn sich der Zeigefinger ganz einrollt (Faust).
+        // Also ends when the index finger curls up completely (fist).
         if pinch_distance > cfg.pinch_off || index_reach < 0.75 {
             t.pinching = false;
             t.pinch_counter = 0;
@@ -210,8 +210,8 @@ fn analyze(hand: &Hand, t: &mut Track, cfg: &GestureConfig) -> HandState {
     } else {
         classify(hand, &extended)
     };
-    // Gesten erst nach einigen stabilen Bildern übernehmen (Pinch sofort,
-    // der hat seine eigene Hysterese).
+    // Accept gestures only after a few stable frames (pinch at once,
+    // it has its own hysteresis).
     if raw == Gesture::Pinch || raw == t.stable {
         t.stable = raw;
         t.candidate = raw;
@@ -309,7 +309,7 @@ mod tests {
         let mut r = GestureRecognizer::default();
         let mut started = 0;
         let mut released = 0;
-        // Pinch schließen, dann in der Mitte zwischen den Schwellen zittern.
+        // Close the pinch, then jitter between the thresholds.
         let seq = [0.0, 1.0, 1.0, 1.0, 0.55, 0.6, 0.55, 0.6, 1.0, 0.0, 0.0];
         for (i, p) in seq.iter().enumerate() {
             let s = r.update(&frame(&[base().with_pinch(*p)], i as f64 / 30.0))[0];
@@ -323,7 +323,7 @@ mod tests {
     #[test]
     fn closing_to_fist_ends_pinch() {
         let mut r = GestureRecognizer::default();
-        // Pinch, dann rollen sich alle Finger zur Faust ein.
+        // Pinch, then all fingers curl into a fist.
         let mut last = None;
         for i in 0..20 {
             let k = (i as f32 / 10.0).min(1.0);
@@ -345,6 +345,6 @@ mod tests {
             r.update(&frame(&[base()], i as f64));
         }
         let s = r.update(&frame(&[base().with_pinch(1.0)], 6.0))[0];
-        assert!(!s.pinching, "ein einzelnes Bild darf keinen Pinch auslösen");
+        assert!(!s.pinching, "a single frame must not trigger a pinch");
     }
 }

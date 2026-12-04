@@ -1,4 +1,4 @@
-//! Woher die Hände kommen: Kamera mit Handtracking, Demo oder Aufnahme.
+//! Where the hands come from: camera with hand tracking, demo or recording.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,7 +14,7 @@ use std::sync::Mutex;
 use crate::config::{AppConfig, BackendChoice, ModelChoice};
 use crate::demo::Demo;
 
-/// Zustand der Handerkennung für die Anzeige.
+/// Hand tracking state for display.
 #[derive(Debug, Clone, Default)]
 pub struct InputStatus {
     pub source: String,
@@ -26,13 +26,13 @@ pub struct InputStatus {
 
 pub struct HandInput {
     pub rx: Receiver<HandFrame>,
-    /// Kamerabilder (nur bei echter Kamera oder Standbild).
+    /// Camera frames (only for a real camera or a still image).
     pub frames: Option<Arc<LatestFrame>>,
     capture: Option<Capture>,
     pub status: Arc<Mutex<InputStatus>>,
-    /// Glättung anwenden (nur bei echtem Tracking sinnvoll).
+    /// Apply smoothing (only useful for real tracking).
     pub smooth: bool,
-    /// Startzeit der Demo (für den Rundenwechsel).
+    /// Demo start time (for detecting a new loop).
     pub epoch: f64,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -53,14 +53,14 @@ fn channel() -> (Sender<HandFrame>, Receiver<HandFrame>) {
 }
 
 impl HandInput {
-    /// Kamera (oder Standbild) mit Handtracking.
+    /// Camera (or still image) with hand tracking.
     pub fn tracking(source: Source, config: &AppConfig) -> HandInput {
         let capture = Capture::start(source.clone());
         let frames = capture.latest.clone();
         let (tx, rx) = channel();
         let status = Arc::new(Mutex::new(InputStatus {
-            source: "Kamera startet …".into(),
-            backend: "lädt …".into(),
+            source: "Camera starting …".into(),
+            backend: "loading …".into(),
             ..Default::default()
         }));
         let stop = Arc::new(AtomicBool::new(false));
@@ -70,7 +70,7 @@ impl HandInput {
         let thread = std::thread::Builder::new()
             .name("vision".into())
             .spawn(move || vision_loop(&f, &tx, &s, &st, mirror, &tracking))
-            .expect("Vision-Thread startet nicht");
+            .expect("cannot start vision thread");
         HandInput {
             rx,
             frames: Some(frames),
@@ -83,12 +83,12 @@ impl HandInput {
         }
     }
 
-    /// Demo mit synthetischen Händen (60 Bilder/s).
+    /// Demo with synthetic hands (60 frames/s).
     pub fn demo() -> HandInput {
         let (tx, rx) = channel();
         let status = Arc::new(Mutex::new(InputStatus {
-            source: "Demo (ohne Kamera)".into(),
-            backend: "synthetisch".into(),
+            source: "Demo (no camera)".into(),
+            backend: "synthetic".into(),
             ..Default::default()
         }));
         let stop = Arc::new(AtomicBool::new(false));
@@ -108,7 +108,7 @@ impl HandInput {
                     std::thread::sleep(Duration::from_millis(16));
                 }
             })
-            .expect("Demo-Thread startet nicht");
+            .expect("cannot start demo thread");
         HandInput {
             rx,
             frames: None,
@@ -121,12 +121,12 @@ impl HandInput {
         }
     }
 
-    /// Wiedergabe einer Aufnahme in Originalgeschwindigkeit, in Schleife.
+    /// Plays back a recording at original speed, looping.
     pub fn replay(frames: Vec<HandFrame>, name: String) -> HandInput {
         let (tx, rx) = channel();
         let status = Arc::new(Mutex::new(InputStatus {
-            source: format!("Aufnahme {name}"),
-            backend: "Wiedergabe".into(),
+            source: format!("recording {name}"),
+            backend: "playback".into(),
             ..Default::default()
         }));
         let stop = Arc::new(AtomicBool::new(false));
@@ -159,7 +159,7 @@ impl HandInput {
                     offset += dur;
                 }
             })
-            .expect("Wiedergabe-Thread startet nicht");
+            .expect("cannot start playback thread");
         HandInput {
             rx,
             frames: None,
@@ -183,15 +183,19 @@ fn make_tracker(cfg: &crate::config::TrackingConfig) -> anyhow::Result<HandTrack
         BackendChoice::Tract => BackendKind::Tract,
     };
     let lite = cfg.model == ModelChoice::Lite;
+    let players = cfg.players.clamp(1, 2);
     let tc = TrackerConfig {
-        max_hands: cfg.max_hands.clamp(1, 4),
+        max_hands: players * 2,
+        single_player: players == 1,
+        confirm_frames: 2,
+        min_hand_size: 0.04,
         lite,
         backend,
         ..Default::default()
     };
     let tracker = HandTracker::new(tc.clone())?;
-    // Ohne ONNX Runtime ist das volle Modell recht langsam: im Auto-Modus
-    // auf das leichte wechseln.
+    // Without ONNX Runtime the full model is rather slow: in auto mode
+    // switch to the lite one.
     if cfg.model == ModelChoice::Auto && tracker.backend() == BackendKind::Tract {
         return HandTracker::new(TrackerConfig { lite: true, ..tc });
     }
@@ -209,8 +213,8 @@ fn vision_loop(
     let mut tracker = match make_tracker(cfg) {
         Ok(t) => t,
         Err(e) => {
-            tracing::error!("Handtracking startet nicht: {e:#}");
-            status.lock().unwrap().error = Some(format!("Handtracking startet nicht: {e:#}"));
+            tracing::error!("Hand tracking failed to start: {e:#}");
+            status.lock().unwrap().error = Some(format!("Hand tracking failed to start: {e:#}"));
             return;
         }
     };
@@ -220,7 +224,7 @@ fn vision_loop(
     };
     let model = if tracker.config.lite { "lite" } else { "full" };
     status.lock().unwrap().backend = format!("{backend} ({model})");
-    tracing::info!("Handtracking mit {backend}, Modell {model}");
+    tracing::info!("Hand tracking with {backend}, model {model}");
     let mut last = 0;
     let mut fps = 0.0f32;
     let mut last_ts = 0.0;
@@ -248,7 +252,7 @@ fn vision_loop(
                 }
             }
             Err(e) => {
-                status.lock().unwrap().error = Some(format!("Tracking-Fehler: {e:#}"));
+                status.lock().unwrap().error = Some(format!("Tracking error: {e:#}"));
             }
         }
     }

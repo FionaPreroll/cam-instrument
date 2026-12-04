@@ -1,7 +1,7 @@
 use glam::Vec2;
 
-/// Parameter t (0 = a, 1 = b) des Punkts auf der Geraden durch a, b, der p am
-/// nächsten liegt. Nicht auf 0..1 begrenzt.
+/// Parameter t (0 = a, 1 = b) of the point on the line through a, b that is
+/// closest to p. Not clamped to 0..1.
 pub fn project_t(p: Vec2, a: Vec2, b: Vec2) -> f32 {
     let ab = b - a;
     let len2 = ab.length_squared();
@@ -11,7 +11,7 @@ pub fn project_t(p: Vec2, a: Vec2, b: Vec2) -> f32 {
     (p - a).dot(ab) / len2
 }
 
-/// Vorzeichenbehafteter Abstand von p zur Geraden a→b (positiv = links).
+/// Signed distance from p to the line a→b (positive = left).
 pub fn signed_distance(p: Vec2, a: Vec2, b: Vec2) -> f32 {
     let ab = b - a;
     let len = ab.length();
@@ -21,14 +21,14 @@ pub fn signed_distance(p: Vec2, a: Vec2, b: Vec2) -> f32 {
     ab.perp_dot(p - a) / len
 }
 
-/// Abstand von p zur Strecke a–b.
+/// Distance from p to the segment a–b.
 pub fn segment_distance(p: Vec2, a: Vec2, b: Vec2) -> f32 {
     let t = project_t(p, a, b).clamp(0.0, 1.0);
     p.distance(a.lerp(b, t))
 }
 
-/// Schnitt der Strecken p0–p1 und a–b. Liefert (s, t) mit Schnittpunkt
-/// `p0 + s (p1 - p0) = a + t (b - a)`, beide in 0..1.
+/// Intersection of segments p0–p1 and a–b. Returns (s, t) with intersection
+/// `p0 + s (p1 - p0) = a + t (b - a)`, both in 0..1.
 pub fn segment_intersection(p0: Vec2, p1: Vec2, a: Vec2, b: Vec2) -> Option<(f32, f32)> {
     let r = p1 - p0;
     let q = b - a;

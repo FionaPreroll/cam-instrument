@@ -38,7 +38,7 @@ struct CompositeUniform {
     vignette: f32,
 }
 
-/// Eine Linie oder ein Punkt (p0 == p1) für den Linien-Shader.
+/// A line or a point (p0 == p1) for the line shader.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct LineInst {
@@ -48,8 +48,8 @@ struct LineInst {
     width: [f32; 4],
 }
 
-/// Abbildung vom Aspekt-Raum auf das Fenster: das Kamerabild wird komplett
-/// und unverzerrt eingepasst (Letterbox).
+/// Mapping from aspect space to the window: the camera image is fitted
+/// completely and without distortion (letterbox).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ViewTransform {
     pub scale: Vec2,
@@ -80,7 +80,7 @@ impl ViewTransform {
         )
     }
 
-    /// Aspekt-Raum → Fensterpixel (Ursprung oben links).
+    /// Aspect space → window pixels (origin top left).
     pub fn to_pixels(&self, p: Vec2) -> Vec2 {
         let n = self.to_ndc(p);
         Vec2::new(
@@ -89,7 +89,7 @@ impl ViewTransform {
         )
     }
 
-    /// Fensterpixel → Aspekt-Raum.
+    /// Window pixels → aspect space.
     pub fn from_pixels(&self, px: Vec2) -> Vec2 {
         let n = Vec2::new(
             px.x / self.window.x * 2.0 - 1.0,
@@ -101,7 +101,7 @@ impl ViewTransform {
         )
     }
 
-    /// Größe eines Fensterpixels im Aspekt-Raum.
+    /// Size of one window pixel in aspect space.
     pub fn pixel_size(&self) -> f32 {
         1.0 / (self.window.y * self.scale.y * 0.5) * 0.5
     }
@@ -115,30 +115,30 @@ pub struct Renderer {
     view_layout: wgpu::BindGroupLayout,
     view_bg: wgpu::BindGroup,
     sampler: wgpu::Sampler,
-    // Hintergrund
+    // Background
     bg_pipeline: wgpu::RenderPipeline,
     bg_layout: wgpu::BindGroupLayout,
     bg_uniform: wgpu::Buffer,
     bg_group: wgpu::BindGroup,
     camera: Option<(wgpu::Texture, u32, u32)>,
     camera_aspect: f32,
-    // Linien
+    // Lines
     line_pipeline: wgpu::RenderPipeline,
     line_buf: wgpu::Buffer,
     line_capacity: usize,
     lines: Vec<LineInst>,
-    // Effekte
+    // Effects
     particles: Particles,
     bloom: Bloom,
     composite_pipeline: wgpu::RenderPipeline,
     composite_layout: wgpu::BindGroupLayout,
     composite_uniform: wgpu::Buffer,
     hdr: (wgpu::Texture, wgpu::TextureView),
-    /// Spiegelung des Kamerabilds (Selfie-Ansicht).
+    /// Mirror the camera image (selfie view).
     pub mirror: bool,
-    /// Bloom an/aus (zusätzlich zur Stärke im Farbschema).
+    /// Bloom on/off (in addition to the intensity in the theme).
     pub bloom_enabled: bool,
-    /// Faktor auf die Anzahl der Partikel (0 = aus).
+    /// Factor on the number of particles (0 = off).
     pub particle_amount: f32,
 }
 
@@ -180,7 +180,7 @@ impl Renderer {
         });
         let sampler = gpu::linear_sampler(device);
 
-        // Hintergrund.
+        // Background.
         let bg_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("background"),
             entries: &[
@@ -224,7 +224,7 @@ impl Renderer {
             &bg_uniform,
         );
 
-        // Linien.
+        // Lines.
         let line_module = gpu::shader(device, "lines", include_str!("shaders/lines.wgsl"), true);
         let line_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("lines"),
@@ -264,7 +264,7 @@ impl Renderer {
         let line_capacity = 4096;
         let line_buf = Self::line_buffer(device, line_capacity);
 
-        // Komposit.
+        // Composite.
         let composite_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("composite"),
             entries: &[
@@ -404,7 +404,7 @@ impl Renderer {
         self.bloom.resize(device, width, height);
     }
 
-    /// Lädt ein neues Kamerabild hoch.
+    /// Uploads a new camera frame.
     pub fn set_camera_frame(
         &mut self,
         device: &wgpu::Device,
@@ -456,7 +456,7 @@ impl Renderer {
         ViewTransform::new(aspect, self.width, self.height)
     }
 
-    /// Funkenregen beim Zupfen.
+    /// Shower of sparks when plucking.
     pub fn pluck_burst(
         &mut self,
         theme: &Theme,
@@ -491,7 +491,7 @@ impl Renderer {
         }
     }
 
-    /// Wenige Funken, z. B. entlang einer Saite, die gerade gespannt wird.
+    /// A few sparks, e.g. along a string that is being stretched.
     pub fn sparkle(&mut self, theme: &Theme, pos: Vec2, color: Rgb, count: usize) {
         let amount = theme.particles.amount * self.particle_amount;
         let n = (count as f32 * amount).round() as usize;
@@ -542,7 +542,7 @@ impl Renderer {
                     width: [width, glow, 1.0, 0.0],
                 });
             }
-            // Aufhängepunkte.
+            // Anchor points.
             for p in [s.a, s.b] {
                 let k = color.scale(st.intensity * 1.2);
                 self.lines.push(LineInst {
@@ -590,7 +590,7 @@ impl Renderer {
         }
     }
 
-    /// Zeichnet die Szene nach `target` (Format wie bei `new` angegeben).
+    /// Draws the scene to `target` (format as given to `new`).
     #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
@@ -639,7 +639,7 @@ impl Renderer {
             }),
         );
 
-        // Linien vorbereiten.
+        // Prepare lines.
         self.build_lines(scene, theme);
         if self.lines.len() > self.line_capacity {
             self.line_capacity = self.lines.len().next_power_of_two();
@@ -649,7 +649,7 @@ impl Renderer {
             queue.write_buffer(&self.line_buf, 0, bytemuck::cast_slice(&self.lines));
         }
 
-        // Partikel bewegen.
+        // Move particles.
         self.particles.update(
             queue,
             encoder,
@@ -658,7 +658,7 @@ impl Renderer {
             scene.time,
         );
 
-        // Szene ins HDR-Ziel.
+        // Scene into the HDR target.
         {
             let mut pass = gpu::pass(encoder, "scene", &self.hdr.1, Some(wgpu::Color::BLACK));
             pass.set_pipeline(&self.bg_pipeline);
@@ -673,7 +673,7 @@ impl Renderer {
             self.particles.draw(&mut pass, &self.view_bg);
         }
 
-        // Bloom und Komposit.
+        // Bloom and composite.
         let b = &theme.bloom;
         let intensity = if self.bloom_enabled { b.intensity } else { 0.0 };
         let bloom_view = self.bloom.run(
@@ -745,7 +745,7 @@ mod tests {
         let p = Vec2::new(0.5, 0.25);
         let px = vt.to_pixels(p);
         assert!((vt.from_pixels(px) - p).length() < 1e-4);
-        // Kamerabild ist schmaler als das Fenster: Balken links und rechts.
+        // Camera image is narrower than the window: bars left and right.
         assert!(vt.to_pixels(Vec2::new(0.0, 0.5)).x > 100.0);
         assert!((vt.to_pixels(Vec2::new(0.0, 0.0)).y).abs() < 1e-3);
     }

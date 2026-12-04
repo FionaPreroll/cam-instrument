@@ -1,9 +1,9 @@
-//! Kamera-Eingang über nokhwa (AVFoundation auf macOS, V4L2 auf Linux),
-//! dazu ein Standbild als Ersatzquelle.
+//! Camera input via nokhwa (AVFoundation on macOS, V4L2 on Linux),
+//! plus a still image as a fallback source.
 //!
-//! Die Aufnahme läuft in einem eigenen Thread. Neue Bilder landen in einem
-//! [`LatestFrame`]-Slot: Wer liest, bekommt immer das neueste Bild, alte
-//! Bilder werden verworfen (kein Rückstau, minimale Latenz).
+//! Capture runs on its own thread. New frames land in a
+//! [`LatestFrame`] slot: readers always get the newest frame, older
+//! frames are dropped (no backlog, minimal latency).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -15,7 +15,7 @@ use anyhow::{Context, Result, anyhow};
 use cam_core::CameraFrame;
 use parking_lot::{Condvar, Mutex};
 
-/// Ein Slot, der immer nur das neueste Bild hält.
+/// A slot that only ever holds the newest frame.
 #[derive(Default)]
 pub struct LatestFrame {
     slot: Mutex<Option<Arc<CameraFrame>>>,
@@ -32,7 +32,7 @@ impl LatestFrame {
         self.slot.lock().clone()
     }
 
-    /// Wartet auf ein Bild mit höherer Nummer als `after`.
+    /// Waits for a frame with a higher sequence number than `after`.
     pub fn wait_newer(&self, after: u64, timeout: Duration) -> Option<Arc<CameraFrame>> {
         let deadline = Instant::now() + timeout;
         let mut slot = self.slot.lock();
@@ -55,7 +55,7 @@ pub struct CameraInfo {
     pub name: String,
 }
 
-/// Alle Kameras des Systems.
+/// All cameras on the system.
 pub fn list_cameras() -> Vec<CameraInfo> {
     let Some(backend) = nokhwa::native_api_backend() else {
         return Vec::new();
@@ -73,14 +73,14 @@ pub fn list_cameras() -> Vec<CameraInfo> {
             })
             .collect(),
         Err(e) => {
-            tracing::warn!("Kameras können nicht abgefragt werden: {e}");
+            tracing::warn!("cannot query cameras: {e}");
             Vec::new()
         }
     }
 }
 
-/// Fragt unter macOS nach der Kamera-Berechtigung (blockiert bis zur
-/// Antwort, höchstens `timeout`). Auf Linux ohne Wirkung.
+/// Asks for camera permission on macOS (blocks until the
+/// answer, at most `timeout`). No effect on Linux.
 pub fn request_permission(timeout: Duration) -> bool {
     #[cfg(target_os = "macos")]
     {
@@ -101,7 +101,7 @@ pub fn request_permission(timeout: Duration) -> bool {
     }
 }
 
-/// Woher die Bilder kommen.
+/// Where the frames come from.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Source {
     Camera {
@@ -110,13 +110,13 @@ pub enum Source {
         height: u32,
         fps: u32,
     },
-    /// Ein Standbild, wiederholt mit `fps`.
+    /// A still image, repeated at `fps`.
     Image { path: PathBuf, fps: u32 },
-    /// Kein Bild (nur Hintergrundfarbe), z. B. für den Demo-Modus.
+    /// No image (background color only), e.g. for demo mode.
     Blank { width: u32, height: u32, fps: u32 },
 }
 
-/// Laufende Aufnahme.
+/// Running capture.
 pub struct Capture {
     pub latest: Arc<LatestFrame>,
     status: Arc<Mutex<String>>,
@@ -127,13 +127,13 @@ pub struct Capture {
 impl Capture {
     pub fn start(source: Source) -> Capture {
         let latest = Arc::new(LatestFrame::default());
-        let status = Arc::new(Mutex::new("startet …".to_string()));
+        let status = Arc::new(Mutex::new("starting …".to_string()));
         let stop = Arc::new(AtomicBool::new(false));
         let (l, s, st) = (latest.clone(), status.clone(), stop.clone());
         let handle = std::thread::Builder::new()
             .name("capture".into())
             .spawn(move || run(source, &l, &s, &st))
-            .expect("Kamera-Thread startet nicht");
+            .expect("cannot start camera thread");
         Capture {
             latest,
             status,
@@ -142,7 +142,7 @@ impl Capture {
         }
     }
 
-    /// Kurzbeschreibung für die Oberfläche (Kamera, Format oder Fehler).
+    /// Short description for the UI (camera, format or error).
     pub fn status(&self) -> String {
         self.status.lock().clone()
     }
@@ -170,9 +170,9 @@ fn run(source: Source, latest: &LatestFrame, status: &Mutex<String>, stop: &Atom
                 match camera_loop(index, width, height, fps, latest, status, stop, &mut seq) {
                     Ok(()) => break,
                     Err(e) => {
-                        tracing::warn!("Kamera: {e:#}");
-                        *status.lock() = format!("Kamera-Fehler: {e:#}");
-                        // Später erneut versuchen (z. B. Kamera wieder eingesteckt).
+                        tracing::warn!("camera: {e:#}");
+                        *status.lock() = format!("camera error: {e:#}");
+                        // Retry later (e.g. camera plugged in again).
                         for _ in 0..20 {
                             if stop.load(Ordering::Relaxed) {
                                 return;
@@ -185,13 +185,13 @@ fn run(source: Source, latest: &LatestFrame, status: &Mutex<String>, stop: &Atom
         }
         Source::Image { path, fps } => match load_image(&path) {
             Ok(frame) => {
-                *status.lock() = format!("Standbild {}", path.display());
+                *status.lock() = format!("still image {}", path.display());
                 static_loop(frame, fps, latest, stop, &mut seq);
             }
-            Err(e) => *status.lock() = format!("Bild-Fehler: {e:#}"),
+            Err(e) => *status.lock() = format!("image error: {e:#}"),
         },
         Source::Blank { width, height, fps } => {
-            *status.lock() = "ohne Kamera".into();
+            *status.lock() = "no camera".into();
             static_loop(
                 CameraFrame::solid(width, height, [0, 0, 0, 255]),
                 fps,
@@ -222,7 +222,7 @@ fn static_loop(
 
 pub fn load_image(path: &std::path::Path) -> Result<CameraFrame> {
     let img = image::open(path)
-        .with_context(|| format!("{} kann nicht geladen werden", path.display()))?
+        .with_context(|| format!("cannot load {}", path.display()))?
         .to_rgba8();
     Ok(CameraFrame {
         width: img.width(),
@@ -282,13 +282,13 @@ fn camera_loop(
     }
     let mut camera = camera.ok_or_else(|| {
         anyhow!(
-            "Kamera {index} lässt sich nicht öffnen: {}",
+            "cannot open camera {index}: {}",
             last_err.map(|e| e.to_string()).unwrap_or_default()
         )
     })?;
     camera
         .open_stream()
-        .context("Kamera-Stream startet nicht")?;
+        .context("camera stream failed to start")?;
     let fmt = camera.camera_format();
     let desc = format!(
         "{} · {}×{} @ {} fps ({:?})",
@@ -298,14 +298,14 @@ fn camera_loop(
         fmt.frame_rate(),
         fmt.format()
     );
-    tracing::info!("Kamera: {desc}");
+    tracing::info!("camera: {desc}");
     *status.lock() = desc;
     while !stop.load(Ordering::Relaxed) {
-        let buf = camera.frame().context("kein Bild von der Kamera")?;
+        let buf = camera.frame().context("no frame from camera")?;
         let ts = cam_core::time::now();
         let img = buf
             .decode_image::<RgbAFormat>()
-            .context("Kamerabild kann nicht dekodiert werden")?;
+            .context("cannot decode camera frame")?;
         *seq += 1;
         latest.publish(CameraFrame {
             width: img.width(),

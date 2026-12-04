@@ -1,6 +1,6 @@
 [package]
 name = "cam-core"
-description = "Gemeinsame Datentypen für cam-instrument"
+description = "Shared data types for cam-instrument"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

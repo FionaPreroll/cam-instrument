@@ -1,4 +1,4 @@
-# Zurückhaltend und sparsam: kein Bloom, wenige Partikel. Gut für schwächere Rechner.
+# Restrained and sparing: no bloom, few particles. Good for weaker machines.
 name = "Mono"
 
 [background]

@@ -1,12 +1,12 @@
 use cam_core::CameraFrame;
 use glam::Vec2;
 
-/// Gedrehtes Rechteck in Pixelkoordinaten des Kamerabilds.
+/// Rotated rectangle in pixel coordinates of the camera image.
 ///
-/// `rotation` folgt der MediaPipe-Konvention (Bogenmaß, Bild-y zeigt nach
-/// unten). Ein Punkt `(u, v)` im Einheitsquadrat des Ausschnitts wird so ins
-/// Bild abgebildet:
-/// `l = ((u - 0.5) * w, (v - 0.5) * h)`, gedreht um `rotation`, plus `center`.
+/// `rotation` follows the MediaPipe convention (radians, image y points
+/// down). A point `(u, v)` in the unit square of the crop maps into the
+/// image like this:
+/// `l = ((u - 0.5) * w, (v - 0.5) * h)`, rotated by `rotation`, plus `center`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RotRect {
     pub center: Vec2,
@@ -16,7 +16,7 @@ pub struct RotRect {
 }
 
 impl RotRect {
-    /// Bildet einen Punkt aus dem Ausschnitt (0..1) ins Bild (Pixel) ab.
+    /// Maps a point from the crop (0..1) into the image (pixels).
     #[inline]
     pub fn to_image(&self, uv: Vec2) -> Vec2 {
         let l = Vec2::new((uv.x - 0.5) * self.w, (uv.y - 0.5) * self.h);
@@ -24,7 +24,7 @@ impl RotRect {
         self.center + Vec2::new(c * l.x - s * l.y, s * l.x + c * l.y)
     }
 
-    /// Umkehrung von [`Self::to_image`].
+    /// Inverse of [`Self::to_image`].
     #[inline]
     pub fn to_local(&self, p: Vec2) -> Vec2 {
         let d = p - self.center;
@@ -33,7 +33,7 @@ impl RotRect {
         Vec2::new(l.x / self.w + 0.5, l.y / self.h + 0.5)
     }
 
-    /// Achsenparallele Hülle als (min, max).
+    /// Axis-aligned bounds as (min, max).
     pub fn aabb(&self) -> (Vec2, Vec2) {
         let corners = [
             self.to_image(Vec2::new(0.0, 0.0)),
@@ -50,15 +50,15 @@ impl RotRect {
         (mn, mx)
     }
 
-    /// Überlappung zweier Rechtecke (über ihre achsenparallelen Hüllen).
+    /// Overlap of two rectangles (via their axis-aligned bounds).
     pub fn iou(&self, other: &RotRect) -> f32 {
         let (a0, a1) = self.aabb();
         let (b0, b1) = other.aabb();
         iou(a0, a1, b0, b1)
     }
 
-    /// Verschiebt, quadriert (längere Seite) und skaliert das Rechteck wie
-    /// MediaPipes `RectTransformationCalculator`.
+    /// Shifts, squares (longer side) and scales the rectangle like
+    /// MediaPipe's `RectTransformationCalculator`.
     pub fn transformed(&self, scale: f32, shift: Vec2) -> RotRect {
         let (s, c) = self.rotation.sin_cos();
         let sx = self.w * shift.x;
@@ -84,7 +84,7 @@ pub fn iou(a0: Vec2, a1: Vec2, b0: Vec2, b1: Vec2) -> f32 {
     if union <= 0.0 { 0.0 } else { inter / union }
 }
 
-/// Normalisiert einen Winkel auf (-π, π].
+/// Normalises an angle to (-π, π].
 pub fn normalize_angle(a: f32) -> f32 {
     use std::f32::consts::PI;
     let mut a = a % (2.0 * PI);
@@ -96,9 +96,9 @@ pub fn normalize_angle(a: f32) -> f32 {
     a
 }
 
-/// Schneidet `rect` aus dem Bild aus und schreibt ihn bilinear interpoliert
-/// als NHWC-Float-Tensor (Werte 0..1) der Größe `size`×`size` nach `out`.
-/// Bereiche außerhalb des Bilds werden schwarz.
+/// Crops `rect` from the image and writes it, bilinearly interpolated,
+/// as an NHWC float tensor (values 0..1) of size `size`×`size` into `out`.
+/// Areas outside the image become black.
 pub fn warp_to_tensor(frame: &CameraFrame, rect: &RotRect, size: usize, out: &mut Vec<f32>) {
     out.clear();
     out.resize(size * size * 3, 0.0);
@@ -173,7 +173,7 @@ mod tests {
     #[test]
     fn warp_identity_copies_pixels() {
         let mut f = CameraFrame::solid(4, 4, [0, 0, 0, 255]);
-        // Pixel (1, 2) weiß.
+        // Pixel (1, 2) white.
         let i = (2 * 4 + 1) * 4;
         f.rgba[i..i + 3].copy_from_slice(&[255, 255, 255]);
         let r = RotRect {

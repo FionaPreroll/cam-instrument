@@ -1,5 +1,5 @@
-//! Vergleicht die Rust-Pipeline mit den Ergebnissen der offiziellen
-//! MediaPipe-Implementierung (tests/data/mediapipe_reference.json).
+//! Compares the Rust pipeline with the results of the official
+//! MediaPipe implementation (tests/data/mediapipe_reference.json).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -41,20 +41,20 @@ fn matches_mediapipe_reference() {
         let expected = &refs[&name];
         let frame = load(&name);
         let mut tracker = HandTracker::new(TrackerConfig::default()).unwrap();
-        // Zweimal verarbeiten: das zweite Mal läuft über die Landmark-ROI,
-        // so wie im Live-Betrieb.
+        // Process twice: the second time runs via the landmark ROI,
+        // as in live use.
         let _ = tracker.process(&frame).unwrap();
         let out = tracker.process(&frame).unwrap();
         assert_eq!(
             out.hands.len(),
             expected.len(),
-            "{name}: Anzahl Hände {} statt {}",
+            "{name}: number of hands {} instead of {}",
             out.hands.len(),
             expected.len()
         );
         let (w, h) = (frame.width as f32, frame.height as f32);
         for exp in expected {
-            // Passende Hand über das Handgelenk finden.
+            // Find the matching hand via the wrist.
             let ew = glam::Vec2::new(exp.lm[0][0] * w, exp.lm[0][1] * h);
             let hand = out
                 .hands
@@ -73,16 +73,16 @@ fn matches_mediapipe_reference() {
             err /= 21.0;
             let size = hand.size() * h;
             println!(
-                "{name}: mittlerer Fehler {err:.2} px (Handgröße {size:.0} px), Händigkeit {:?} / {}",
+                "{name}: mean error {err:.2} px (hand size {size:.0} px), handedness {:?} / {}",
                 hand.handedness, exp.handedness
             );
-            assert!(err < size * 0.08, "{name}: Fehler {err:.2} px zu groß");
+            assert!(err < size * 0.08, "{name}: error {err:.2} px too large");
             let exp_hand = if exp.handedness == "Right" {
                 Handedness::Right
             } else {
                 Handedness::Left
             };
-            assert_eq!(hand.handedness, exp_hand, "{name}: Händigkeit");
+            assert_eq!(hand.handedness, exp_hand, "{name}: handedness");
         }
     }
 }

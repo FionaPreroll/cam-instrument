@@ -5,39 +5,39 @@ use crate::dsp::Biquad;
 use crate::reverb::Reverb;
 use crate::voice::StringVoice;
 
-/// Maximale Anzahl gleichzeitig klingender Saiten.
+/// Maximum number of strings sounding at the same time.
 pub const MAX_VOICES: usize = 32;
 
 const NO_STRING: u32 = u32::MAX;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pluck {
-    /// Kennung der Saite. Dieselbe Saite regt dieselbe Stimme neu an.
+    /// String id. The same string re-excites the same voice.
     pub string: u32,
     pub freq: f32,
     /// 0..1
     pub velocity: f32,
-    /// Zupfposition entlang der Saite 0..1.
+    /// Pluck position along the string 0..1.
     pub position: f32,
-    /// Panorama −1 (links) .. 1 (rechts).
+    /// Pan −1 (left) .. 1 (right).
     pub pan: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Command {
     Pluck(Pluck),
-    /// Saite abdämpfen.
+    /// Damp a string.
     Damp(u32),
-    /// Saite entfernt: ausklingen lassen und Stimme freigeben.
+    /// String removed: let it ring out and free the voice.
     Release(u32),
     SetVolume(f32),
     SetReverb(f32),
     SetBody(f32),
-    /// Alles sofort stumm.
+    /// Silence everything immediately.
     Panic,
 }
 
-/// Pegel, die der Audio-Thread für die Anzeige veröffentlicht.
+/// Levels the audio thread publishes for display.
 #[derive(Debug)]
 pub struct Meters {
     energy: [AtomicU32; MAX_VOICES],
@@ -56,7 +56,7 @@ impl Default for Meters {
 }
 
 impl Meters {
-    /// Aktuelle Schwingungsenergie einer Saite (0 wenn still).
+    /// Current vibration energy of a string (0 when silent).
     pub fn string_energy(&self, string: u32) -> f32 {
         for i in 0..MAX_VOICES {
             if self.owner[i].load(Ordering::Relaxed) == string {
@@ -66,13 +66,13 @@ impl Meters {
         0.0
     }
 
-    /// Spitzenpegel des letzten Audio-Blocks.
+    /// Peak level of the last audio block.
     pub fn peak(&self) -> f32 {
         f32::from_bits(self.peak.load(Ordering::Relaxed))
     }
 }
 
-/// Die Klang-Engine. Läuft im Audio-Thread oder offline (Tests, WAV).
+/// The sound engine. Runs in the audio thread or offline (tests, WAV).
 pub struct Engine {
     voices: Vec<StringVoice>,
     owner: [u32; MAX_VOICES],
@@ -96,7 +96,7 @@ impl Engine {
                 .collect(),
             owner: [NO_STRING; MAX_VOICES],
             pan: [(0.707, 0.707); MAX_VOICES],
-            // Korpus-Resonanzen einer Akustikgitarre (Helmholtz, Decke, ...).
+            // Body resonances of an acoustic guitar (Helmholtz, top plate, ...).
             body: [
                 Biquad::bandpass(98.0, 6.0, sample_rate),
                 Biquad::bandpass(204.0, 5.0, sample_rate),
@@ -116,7 +116,7 @@ impl Engine {
         }
     }
 
-    /// Engine mit Befehls-Queue (für den Echtzeit-Betrieb).
+    /// Engine with a command queue (for real-time use).
     pub fn with_queue(sample_rate: f32) -> (Self, rtrb::Producer<Command>) {
         let (tx, rx) = rtrb::RingBuffer::new(1024);
         let mut e = Engine::new(sample_rate);
@@ -164,7 +164,7 @@ impl Engine {
         }
     }
 
-    /// Stimme für eine Saite: die eigene, sonst eine stille, sonst die leiseste.
+    /// Voice for a string: its own, else a silent one, else the quietest.
     fn voice_for(&self, string: u32) -> usize {
         if let Some(i) = self.owner.iter().position(|o| *o == string) {
             return i;
@@ -186,7 +186,7 @@ impl Engine {
             .unwrap_or(0)
     }
 
-    /// Füllt einen verschachtelten Puffer (`channels` Kanäle) mit Audio.
+    /// Fills an interleaved buffer (`channels` channels) with audio.
     pub fn render(&mut self, out: &mut [f32], channels: usize) {
         if let Some(mut q) = self.queue.take() {
             while let Ok(cmd) = q.pop() {
@@ -243,7 +243,7 @@ impl Engine {
     }
 }
 
-/// Sanfte Sättigung statt hartem Clipping.
+/// Soft saturation instead of hard clipping.
 #[inline]
 fn soft_clip(x: f32) -> f32 {
     if x.abs() < 0.6 {
@@ -265,7 +265,7 @@ mod tests {
         (0..(secs * SR) as usize).map(|_| v.tick()).collect()
     }
 
-    /// Grundfrequenz per Autokorrelation mit parabolischer Interpolation.
+    /// Fundamental frequency via autocorrelation with parabolic interpolation.
     fn detect_f0(x: &[f32], fmin: f32, fmax: f32) -> f32 {
         let min_lag = (SR / fmax) as usize;
         let max_lag = (SR / fmin) as usize;
@@ -298,7 +298,7 @@ mod tests {
         (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt()
     }
 
-    /// Anteil hochfrequenter Energie (über die erste Differenz).
+    /// Share of high-frequency energy (via the first difference).
     fn brightness(x: &[f32]) -> f32 {
         let d: Vec<f32> = x.windows(2).map(|w| w[1] - w[0]).collect();
         rms(&d) / rms(x)
@@ -310,7 +310,7 @@ mod tests {
             let x = render_voice(freq, 0.7, 0.2, 0.5);
             let f0 = detect_f0(&x[4800..], freq * 0.7, freq * 1.4);
             let c = cents(f0, freq);
-            assert!(c.abs() < 3.0, "{freq} Hz: {f0} Hz ({c:.2} Cent)");
+            assert!(c.abs() < 3.0, "{freq} Hz: {f0} Hz ({c:.2} cents)");
         }
     }
 
@@ -328,7 +328,7 @@ mod tests {
         let end = render_voice(196.0, 0.8, 0.06, 0.2);
         let mid = render_voice(196.0, 0.8, 0.5, 0.2);
         let (be, bm) = (brightness(&end[..4800]), brightness(&mid[..4800]));
-        assert!(be > bm, "Ende {be} Mitte {bm}");
+        assert!(be > bm, "end {be} middle {bm}");
     }
 
     #[test]
@@ -379,7 +379,7 @@ mod tests {
         assert!(m.string_energy(0) > 0.0 && m.string_energy(5) > 0.0);
         assert_eq!(m.string_energy(99), 0.0);
         assert!(buf.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
-        // Erneutes Zupfen derselben Saite belegt keine neue Stimme.
+        // Plucking the same string again does not take a new voice.
         e.handle(Command::Pluck(Pluck {
             string: 0,
             freq: 110.0,

@@ -1,6 +1,6 @@
 [package]
 name = "cam-capture"
-description = "Kamera-Eingang (nokhwa) und Ersatzquellen für cam-instrument"
+description = "Camera input (nokhwa) and fallback sources for cam-instrument"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

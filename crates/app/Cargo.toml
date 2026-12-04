@@ -1,6 +1,6 @@
 [package]
 name = "cam-app"
-description = "cam-instrument: Saiten in die Luft spannen und per Handtracking spielen"
+description = "cam-instrument: stretch strings in mid-air and play them with hand tracking"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

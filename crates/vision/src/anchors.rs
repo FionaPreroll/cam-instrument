@@ -1,4 +1,4 @@
-//! SSD-Anker der MediaPipe Palm Detection (192×192).
+//! SSD anchors of the MediaPipe palm detection (192×192).
 
 #[derive(Debug, Clone, Copy)]
 pub struct Anchor {
@@ -6,7 +6,7 @@ pub struct Anchor {
     pub cy: f32,
 }
 
-/// Erzeugt die 2016 Anker wie `SsdAnchorsCalculator` mit
+/// Generates the 2016 anchors like `SsdAnchorsCalculator` with
 /// num_layers=4, strides=[8,16,16,16], aspect_ratios=[1.0],
 /// interpolated_scale_aspect_ratio=1.0, fixed_anchor_size=true.
 pub fn palm_anchors(input_size: usize) -> Vec<Anchor> {
@@ -14,11 +14,11 @@ pub fn palm_anchors(input_size: usize) -> Vec<Anchor> {
     let mut anchors = Vec::new();
     let mut layer = 0;
     while layer < strides.len() {
-        // Aufeinanderfolgende Layer mit gleichem Stride teilen sich die Feature-Map.
+        // Consecutive layers with the same stride share the feature map.
         let mut per_cell = 0;
         let mut last = layer;
         while last < strides.len() && strides[last] == strides[layer] {
-            // Ein Seitenverhältnis (1.0) plus ein interpolierter Anker.
+            // One aspect ratio (1.0) plus one interpolated anchor.
             per_cell += 2;
             last += 1;
         }

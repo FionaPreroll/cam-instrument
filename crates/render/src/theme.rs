@@ -1,11 +1,11 @@
-//! Farbschemata als TOML.
+//! Themes as TOML.
 
 use std::path::Path;
 
 use anyhow::{Context, Result, anyhow};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// Lineare RGB-Farbe (aus Hex-Werten im sRGB-Raum gelesen).
+/// Linear RGB color (read from hex values in sRGB space).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rgb(pub [f32; 3]);
 
@@ -13,9 +13,9 @@ impl Rgb {
     pub fn parse(s: &str) -> Result<Rgb> {
         let h = s.trim().trim_start_matches('#');
         if h.len() != 6 {
-            return Err(anyhow!("Farbe „{s}“ ist kein #RRGGBB"));
+            return Err(anyhow!("color \"{s}\" is not #RRGGBB"));
         }
-        let v = u32::from_str_radix(h, 16).map_err(|_| anyhow!("Farbe „{s}“ ist ungültig"))?;
+        let v = u32::from_str_radix(h, 16).map_err(|_| anyhow!("color \"{s}\" is invalid"))?;
         let c = |shift: u32| srgb_to_linear(((v >> shift) & 0xFF) as f32 / 255.0);
         Ok(Rgb([c(16), c(8), c(0)]))
     }
@@ -40,7 +40,7 @@ impl Rgb {
         Rgb(self.0.map(|x| x * k))
     }
 
-    /// Als sRGB-Bytes für die Oberfläche (egui).
+    /// As sRGB bytes for the UI (egui).
     pub fn to_srgb8(self) -> [u8; 3] {
         self.0
             .map(|x| (linear_to_srgb(x.clamp(0.0, 1.0)) * 255.0).round() as u8)
@@ -88,7 +88,7 @@ pub struct Background {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Strings {
-    /// Farbverlauf von tiefen zu hohen Saiten.
+    /// Gradient from low to high strings.
     pub colors: Vec<Rgb>,
     pub width: f32,
     pub glow: f32,
@@ -111,7 +111,7 @@ pub struct Particles {
     pub colors: Vec<Rgb>,
     pub lifetime: f32,
     pub gravity: f32,
-    /// Faktor für die Anzahl der Partikel.
+    /// Factor on the number of particles.
     pub amount: f32,
     pub size: f32,
 }
@@ -137,8 +137,8 @@ pub struct Theme {
 const BUILTIN: [&str; 5] = [
     include_str!("../../../themes/neon.toml"),
     include_str!("../../../themes/aurora.toml"),
-    include_str!("../../../themes/lagerfeuer.toml"),
-    include_str!("../../../themes/eis.toml"),
+    include_str!("../../../themes/campfire.toml"),
+    include_str!("../../../themes/ice.toml"),
     include_str!("../../../themes/mono.toml"),
 ];
 
@@ -146,29 +146,26 @@ impl Theme {
     pub fn from_toml(text: &str) -> Result<Theme> {
         let t: Theme = toml::from_str(text)?;
         if t.strings.colors.is_empty() || t.particles.colors.is_empty() {
-            return Err(anyhow!(
-                "Farbschema „{}“ braucht mindestens eine Farbe",
-                t.name
-            ));
+            return Err(anyhow!("theme \"{}\" needs at least one color", t.name));
         }
         Ok(t)
     }
 
     pub fn load(path: &Path) -> Result<Theme> {
         let text = std::fs::read_to_string(path)
-            .with_context(|| format!("{} kann nicht gelesen werden", path.display()))?;
-        Theme::from_toml(&text).with_context(|| format!("Farbschema {}", path.display()))
+            .with_context(|| format!("cannot read {}", path.display()))?;
+        Theme::from_toml(&text).with_context(|| format!("theme {}", path.display()))
     }
 
-    /// Die mitgelieferten Farbschemata.
+    /// The built-in themes.
     pub fn builtin() -> Vec<Theme> {
         BUILTIN
             .iter()
-            .map(|t| Theme::from_toml(t).expect("eingebautes Farbschema ist gültig"))
+            .map(|t| Theme::from_toml(t).expect("built-in theme is valid"))
             .collect()
     }
 
-    /// Farbe einer Saite, `t` von 0 (tief) bis 1 (hoch).
+    /// Color of a string, `t` from 0 (low) to 1 (high).
     pub fn string_color(&self, t: f32) -> Rgb {
         gradient(&self.strings.colors, t)
     }

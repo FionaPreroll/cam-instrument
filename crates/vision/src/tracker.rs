@@ -11,18 +11,29 @@ use crate::roi::{RotRect, iou};
 
 #[derive(Debug, Clone)]
 pub struct TrackerConfig {
-    /// Maximale Anzahl gleichzeitig getrackter Hände.
+    /// Maximum number of hands tracked at the same time.
     pub max_hands: usize,
-    /// Leichteres, schnelleres Landmark-Modell verwenden.
+    /// Use the lighter, faster landmark model.
     pub lite: bool,
-    /// Mindest-Präsenz, damit eine Hand weiter getrackt wird.
+    /// Minimum presence for a hand to stay tracked.
     pub presence_threshold: f32,
-    /// Mindest-Score der Palm Detection.
+    /// Minimum palm detection score.
     pub palm_threshold: f32,
-    /// Fehlen Hände, läuft der Detektor spätestens alle n Bilder.
+    /// While hands are missing, the detector runs at least every n frames.
     pub redetect_interval: u32,
-    /// Bevorzugtes Inferenz-Backend.
+    /// Preferred inference backend.
     pub backend: BackendKind,
+    /// Smallest hand that is picked up, as wrist to middle finger MCP
+    /// distance relative to the image height. Filters out people far in
+    /// the background.
+    pub min_hand_size: f32,
+    /// A new hand is reported only after it was seen in this many
+    /// consecutive frames. Filters out short false detections.
+    pub confirm_frames: u32,
+    /// Only one player: a second hand must plausibly belong to the same
+    /// person as the first (similar size, other handedness). Hands of
+    /// other people and hand-like objects are ignored.
+    pub single_player: bool,
 }
 
 impl Default for TrackerConfig {
@@ -34,6 +45,9 @@ impl Default for TrackerConfig {
             palm_threshold: 0.5,
             redetect_interval: 4,
             backend: BackendKind::Ort,
+            min_hand_size: 0.03,
+            confirm_frames: 1,
+            single_player: false,
         }
     }
 }
@@ -42,9 +56,30 @@ struct Track {
     id: HandId,
     roi: RotRect,
     result: LandmarkResult,
+    /// Number of frames this hand has been tracked.
+    age: u32,
 }
 
-/// Verfolgt mehrere Hände über eine Bildfolge.
+/// Hand size in pixels (like [`Hand::size`]).
+fn hand_size_px(r: &LandmarkResult) -> f32 {
+    let p = |i: usize| r.landmarks[i].truncate();
+    let a = p(0).distance(p(9));
+    let b = p(5).distance(p(17)) * 1.3;
+    a.max(b)
+}
+
+/// Confident handedness: `Some(true)` for right, `Some(false)` for left.
+fn handedness(r: &LandmarkResult) -> Option<bool> {
+    if r.right >= 0.8 {
+        Some(true)
+    } else if r.right <= 0.2 {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// Tracks several hands across a sequence of frames.
 pub struct HandTracker {
     pub config: TrackerConfig,
     palm: PalmDetector,
@@ -68,14 +103,14 @@ impl HandTracker {
         })
     }
 
-    /// Verarbeitet ein Bild und liefert alle Hände im Aspekt-Raum,
-    /// **ungespiegelt** (so wie die Kamera das Bild liefert).
+    /// Processes a frame and returns all hands in aspect space,
+    /// **unmirrored** (as the camera delivers the image).
     pub fn process(&mut self, frame: &CameraFrame) -> Result<HandFrame> {
         let start = Instant::now();
         let thr = self.config.presence_threshold;
 
-        // 1. Bestehende Hände über ihre ROI aus dem letzten Bild weiterverfolgen,
-        //    mehrere Hände parallel.
+        // 1. Follow existing hands via their ROI from the last frame,
+        //    several hands in parallel.
         let landmarks = &self.landmarks;
         let results: Vec<Result<LandmarkResult>> = std::thread::scope(|s| {
             let handles: Vec<_> = self
@@ -90,7 +125,7 @@ impl HandTracker {
                 .into_iter()
                 .map(|h| {
                     h.join()
-                        .unwrap_or_else(|_| Err(anyhow::anyhow!("Thread abgestürzt")))
+                        .unwrap_or_else(|_| Err(anyhow::anyhow!("thread crashed")))
                 })
                 .collect()
         });
@@ -102,19 +137,23 @@ impl HandTracker {
                     id: t.id,
                     roi: r.next_roi(),
                     result: r,
+                    age: t.age.saturating_add(1),
                 });
             }
         }
         self.tracks = kept;
 
-        // 2. Fehlen Hände, nach neuen suchen.
+        // 2. If hands are missing, look for new ones.
         self.frames_since_detect = self.frames_since_detect.saturating_add(1);
         let need = self.tracks.len() < self.config.max_hands;
         if need
             && (self.tracks.is_empty() || self.frames_since_detect >= self.config.redetect_interval)
         {
             self.frames_since_detect = 0;
-            for det in self.palm.detect(frame)? {
+            // Largest palms first: the player is usually closest to the camera.
+            let mut detections = self.palm.detect(frame)?;
+            detections.sort_by(|a, b| (b.size.x * b.size.y).total_cmp(&(a.size.x * a.size.y)));
+            for det in detections {
                 if self.tracks.len() >= self.config.max_hands {
                     break;
                 }
@@ -123,7 +162,7 @@ impl HandTracker {
                     continue;
                 }
                 let r = self.landmarks.run(frame, &roi)?;
-                if r.presence < thr {
+                if !self.accept_new(&r, frame.height.max(1) as f32) {
                     continue;
                 }
                 let id = self.next_id;
@@ -132,16 +171,18 @@ impl HandTracker {
                     id,
                     roi: r.next_roi(),
                     result: r,
+                    age: 0,
                 });
             }
         }
 
-        // 3. Doppelt verfolgte Hände entfernen (zwei ROIs auf derselben Hand).
+        // 3. Remove hands tracked twice (two ROIs on the same hand).
         self.dedup();
 
         let h = frame.height.max(1) as f32;
         let mut out = HandFrame::empty(frame.ts, frame.aspect());
-        for t in &self.tracks {
+        let confirm = self.config.confirm_frames.max(1);
+        for t in self.tracks.iter().filter(|t| t.age + 1 >= confirm) {
             let mut landmarks = [Vec3::ZERO; NUM_LANDMARKS];
             for (dst, src) in landmarks.iter_mut().zip(t.result.landmarks.iter()) {
                 *dst = *src / h;
@@ -161,12 +202,39 @@ impl HandTracker {
         Ok(out)
     }
 
-    /// Tatsächlich verwendetes Backend (ONNX Runtime oder tract).
+    /// Should a newly detected hand be tracked?
+    fn accept_new(&self, r: &LandmarkResult, height: f32) -> bool {
+        // New hands need a bit more confidence than hands already tracked.
+        let thr = (self.config.presence_threshold + 0.15).min(0.9);
+        if r.presence < thr {
+            return false;
+        }
+        let size = hand_size_px(r);
+        if size / height < self.config.min_hand_size {
+            return false;
+        }
+        if self.config.single_player {
+            for t in &self.tracks {
+                let ratio = size / hand_size_px(&t.result).max(1.0);
+                if !(0.55..=1.8).contains(&ratio) {
+                    return false;
+                }
+                if let (Some(a), Some(b)) = (handedness(r), handedness(&t.result))
+                    && a == b
+                {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// Backend actually in use (ONNX Runtime or tract).
     pub fn backend(&self) -> BackendKind {
         self.landmarks.backend()
     }
 
-    /// Anzahl aktuell verfolgter Hände.
+    /// Number of hands currently tracked.
     pub fn num_tracked(&self) -> usize {
         self.tracks.len()
     }

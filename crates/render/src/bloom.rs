@@ -10,7 +10,7 @@ pub struct BloomParams {
     pub radius: f32,
 }
 
-/// Bloom über eine Kette halbierter Texturen.
+/// Bloom over a chain of half-size textures.
 pub struct Bloom {
     layout: wgpu::BindGroupLayout,
     prefilter: wgpu::RenderPipeline,
@@ -122,7 +122,7 @@ impl Bloom {
         })
     }
 
-    /// Berechnet den Bloom aus `hdr` und liefert das Ergebnis.
+    /// Computes the bloom from `hdr` and returns the result.
     pub fn run(
         &self,
         device: &wgpu::Device,

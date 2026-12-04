@@ -1,4 +1,4 @@
-// Bloom: Helligkeitsschwelle, Downsample-Kette (13 Taps), Upsample (Tent).
+// Bloom: brightness threshold, downsample chain (13 taps), upsample (tent).
 
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
@@ -52,7 +52,7 @@ fn sample13(uv: vec2f) -> vec3f {
 fn fs_prefilter(in: VsOut) -> @location(0) vec4f {
     let c = sample13(in.uv);
     let br = max(c.r, max(c.g, c.b));
-    // Weiches Knie um die Schwelle.
+    // Soft knee around the threshold.
     var soft = br - params.threshold + params.knee;
     soft = clamp(soft, 0.0, 2.0 * params.knee);
     soft = soft * soft / (4.0 * params.knee + 1e-4);
