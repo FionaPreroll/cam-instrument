@@ -9,12 +9,14 @@
 //! The audio thread does not allocate or lock; commands arrive through
 //! a lock-free queue ([`Command`]).
 
+mod capture;
 mod dsp;
 mod engine;
 mod output;
 mod reverb;
 mod voice;
 
+pub use capture::{AudioRecording, CAPTURE_CHANNELS, WavWriter};
 pub use engine::{Command, Engine, MAX_VOICES, Meters, Pluck};
 pub use output::AudioOutput;
 pub use voice::StringVoice;

@@ -1,0 +1,132 @@
+name: Snapshot release
+
+# Every push to main publishes a "snapshot" pre-release with ready-to-run
+# builds for macOS (Apple Silicon) and Linux (x86_64). Both bundle ONNX
+# Runtime, so hand tracking is fast without installing anything else.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: snapshot
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  ORT_VERSION: "1.23.1"
+
+jobs:
+  macos:
+    name: macOS app
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: snapshot
+
+      - name: Download ONNX Runtime
+        run: |
+          set -euo pipefail
+          name="onnxruntime-osx-arm64-${ORT_VERSION}"
+          if curl -fsSL -o ort.tgz "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${name}.tgz"; then
+            tar xzf ort.tgz
+            echo "ORT_DYLIB_PATH=$PWD/${name}/lib/libonnxruntime.dylib" >> "$GITHUB_ENV"
+          else
+            echo "::warning::ONNX Runtime ${ORT_VERSION} could not be downloaded; the app falls back to tract."
+          fi
+
+      - name: Build and package
+        run: |
+          scripts/macos-bundle.sh
+          ditto -c -k --keepParent target/release/cam-instrument.app cam-instrument-macos-arm64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snapshot-macos
+          path: cam-instrument-macos-arm64.zip
+          compression-level: 0
+
+  linux:
+    name: Linux binary
+    # Older base system, so that the binary runs on more distributions.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libudev-dev libv4l-dev libxkbcommon-dev libwayland-dev libclang-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: snapshot
+
+      - name: Build
+        run: cargo build --release -p cam-app
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          dir=cam-instrument-linux-x86_64
+          mkdir -p "$dir"
+          cp target/release/cam-instrument README.md NOTICE.md "$dir/"
+          name="onnxruntime-linux-x64-${ORT_VERSION}"
+          if curl -fsSL -o ort.tgz "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${name}.tgz"; then
+            tar xzf ort.tgz
+            # The app looks for libonnxruntime.so.1 next to its executable.
+            cp -L "${name}/lib/libonnxruntime.so.${ORT_VERSION}" "$dir/libonnxruntime.so.1"
+          else
+            echo "::warning::ONNX Runtime ${ORT_VERSION} could not be downloaded; the binary falls back to tract."
+          fi
+          tar czf "$dir.tar.gz" "$dir"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snapshot-linux
+          path: cam-instrument-linux-x86_64.tar.gz
+          compression-level: 0
+
+  publish:
+    name: Publish
+    needs: [macos, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Replace the snapshot release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          short="${GITHUB_SHA::7}"
+          cat > notes.md <<EOF
+          Automatic build of \`main\` at ${short} ($(date -u '+%Y-%m-%d %H:%M UTC')). It is replaced by every push to \`main\`.
+
+          **macOS (Apple Silicon):** unzip \`cam-instrument-macos-arm64.zip\`. The app is not notarized, so remove the download quarantine once with \`xattr -dr com.apple.quarantine cam-instrument.app\` (or right-click, Open). ONNX Runtime ${ORT_VERSION} is included.
+
+          **Linux (x86_64):** \`tar xzf cam-instrument-linux-x86_64.tar.gz && ./cam-instrument-linux-x86_64/cam-instrument\`. Needs ALSA, udev and V4L2 (installed on most desktops) and a Vulkan driver. ONNX Runtime ${ORT_VERSION} is included.
+
+          Video recording needs ffmpeg (\`brew install ffmpeg\` or \`sudo apt install ffmpeg\`).
+          EOF
+          gh release delete snapshot --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" || true
+          gh release create snapshot dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Snapshot ${short}" \
+            --notes-file notes.md \
+            --prerelease \
+            --latest=false

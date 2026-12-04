@@ -8,6 +8,8 @@ use cam_instrument::InstrumentConfig;
 use cam_midi::{MidiConfig, MidiTarget};
 use serde::{Deserialize, Serialize};
 
+use crate::record::RecordConfig;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum ModelChoice {
     /// Full model with ONNX Runtime, lite model with tract.
@@ -59,6 +61,8 @@ pub struct TrackingConfig {
     /// Smoothing: smaller = steadier, larger = more direct.
     pub smoothing_min_cutoff: f32,
     pub smoothing_beta: f32,
+    /// Brighten dark camera images before hand tracking.
+    pub low_light_boost: bool,
 }
 
 impl Default for TrackingConfig {
@@ -69,6 +73,7 @@ impl Default for TrackingConfig {
             backend: BackendChoice::Auto,
             smoothing_min_cutoff: 1.2,
             smoothing_beta: 8.0,
+            low_light_boost: true,
         }
     }
 }
@@ -147,6 +152,7 @@ pub struct AppConfig {
     pub audio: AudioConfig,
     pub midi: MidiSettings,
     pub visual: VisualConfig,
+    pub record: RecordConfig,
 }
 
 /// Directory for settings, strings and custom themes.

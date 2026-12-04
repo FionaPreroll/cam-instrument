@@ -7,7 +7,7 @@ use glam::{Vec2, Vec3};
 use crate::backend::BackendKind;
 use crate::landmark::{LandmarkModel, LandmarkResult};
 use crate::palm::PalmDetector;
-use crate::roi::{RotRect, iou};
+use crate::roi::{Levels, LightStats, RotRect, iou, outside_fraction};
 
 #[derive(Debug, Clone)]
 pub struct TrackerConfig {
@@ -34,6 +34,16 @@ pub struct TrackerConfig {
     /// person as the first (similar size, other handedness). Hands of
     /// other people and hand-like objects are ignored.
     pub single_player: bool,
+    /// Lower presence needed to keep a hand whose crop sticks out of the
+    /// image (hands at the edge get lower scores).
+    pub edge_presence_threshold: f32,
+    /// After a hand is lost, keep looking for it at its predicted position
+    /// for this many frames, so that it comes back with the same id.
+    pub coast_frames: u32,
+    /// Brighten dark camera images before inference.
+    pub low_light_boost: bool,
+    /// Maximum brightening gain.
+    pub max_gain: f32,
 }
 
 impl Default for TrackerConfig {
@@ -48,6 +58,10 @@ impl Default for TrackerConfig {
             min_hand_size: 0.03,
             confirm_frames: 1,
             single_player: false,
+            edge_presence_threshold: 0.3,
+            coast_frames: 4,
+            low_light_boost: true,
+            max_gain: 3.0,
         }
     }
 }
@@ -58,6 +72,44 @@ struct Track {
     result: LandmarkResult,
     /// Number of frames this hand has been tracked.
     age: u32,
+    /// Movement of the ROI center per frame (pixels).
+    vel: Vec2,
+}
+
+/// A hand that was just lost, still searched for at its predicted position.
+struct Lost {
+    track: Track,
+    frames_left: u32,
+}
+
+/// Brightness of the camera image and the applied correction.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct LightInfo {
+    /// Mean brightness 0..1.
+    pub mean: f32,
+    /// Applied gain (1 = unchanged).
+    pub gain: f32,
+}
+
+/// Continues a track with a new landmark result.
+fn follow(t: Track, r: LandmarkResult) -> Track {
+    let roi = r.next_roi();
+    let vel = t.vel * 0.5 + (roi.center - t.roi.center) * 0.5;
+    Track {
+        id: t.id,
+        roi,
+        result: r,
+        age: t.age.saturating_add(1),
+        vel,
+    }
+}
+
+/// Where a lost hand probably is now.
+fn predicted(t: &Track) -> RotRect {
+    RotRect {
+        center: t.roi.center + t.vel,
+        ..t.roi
+    }
 }
 
 /// Hand size in pixels (like [`Hand::size`]).
@@ -85,8 +137,12 @@ pub struct HandTracker {
     palm: PalmDetector,
     landmarks: LandmarkModel,
     tracks: Vec<Track>,
+    lost: Vec<Lost>,
     next_id: HandId,
     frames_since_detect: u32,
+    black: f32,
+    gain: f32,
+    light: LightInfo,
 }
 
 impl HandTracker {
@@ -98,8 +154,12 @@ impl HandTracker {
             palm,
             config,
             tracks: Vec::new(),
+            lost: Vec::new(),
             next_id: 1,
             frames_since_detect: u32::MAX,
+            black: 0.0,
+            gain: 1.0,
+            light: LightInfo::default(),
         })
     }
 
@@ -108,18 +168,25 @@ impl HandTracker {
     pub fn process(&mut self, frame: &CameraFrame) -> Result<HandFrame> {
         let start = Instant::now();
         let thr = self.config.presence_threshold;
+        let edge_thr = self.config.edge_presence_threshold.min(thr);
+        let (fw, fh) = (frame.width as f32, frame.height as f32);
+        let levels = self.update_levels(frame);
+        let levels = &levels;
 
-        // 1. Follow existing hands via their ROI from the last frame,
-        //    several hands in parallel.
+        // 1. Follow existing hands via their ROI from the last frame, and
+        //    look for just-lost hands at their predicted position. All
+        //    crops run in parallel.
         let landmarks = &self.landmarks;
+        let rois: Vec<RotRect> = self
+            .tracks
+            .iter()
+            .map(|t| t.roi)
+            .chain(self.lost.iter().map(|l| predicted(&l.track)))
+            .collect();
         let results: Vec<Result<LandmarkResult>> = std::thread::scope(|s| {
-            let handles: Vec<_> = self
-                .tracks
+            let handles: Vec<_> = rois
                 .iter()
-                .map(|t| {
-                    let roi = t.roi;
-                    s.spawn(move || landmarks.run(frame, &roi))
-                })
+                .map(|roi| s.spawn(move || landmarks.run_with(frame, roi, levels)))
                 .collect();
             handles
                 .into_iter()
@@ -129,19 +196,48 @@ impl HandTracker {
                 })
                 .collect()
         });
+        let mut results = results.into_iter();
+        let keep_thr = |roi: &RotRect| {
+            if outside_fraction(roi, fw, fh) > 0.05 {
+                edge_thr
+            } else {
+                thr
+            }
+        };
         let mut kept = Vec::with_capacity(self.tracks.len());
-        for (t, r) in self.tracks.drain(..).zip(results) {
-            let r = r?;
-            if r.presence >= thr {
-                kept.push(Track {
-                    id: t.id,
-                    roi: r.next_roi(),
-                    result: r,
-                    age: t.age.saturating_add(1),
+        let mut lost = Vec::new();
+        for t in self.tracks.drain(..) {
+            let r = results.next().expect("one result per crop")?;
+            if r.presence >= keep_thr(&t.roi) {
+                kept.push(follow(t, r));
+            } else {
+                lost.push(Lost {
+                    track: t,
+                    frames_left: self.config.coast_frames,
                 });
             }
         }
+        for mut l in std::mem::take(&mut self.lost) {
+            let r = results.next().expect("one result per crop")?;
+            let roi = predicted(&l.track);
+            let overlaps = kept.iter().any(|t: &Track| t.roi.iou(&roi) > 0.3);
+            if !overlaps && r.presence >= keep_thr(&roi) {
+                let mut t = l.track;
+                t.roi = roi;
+                kept.push(follow(t, r));
+            } else if l.frames_left > 1 && !overlaps {
+                l.frames_left -= 1;
+                l.track.roi = roi;
+                lost.push(l);
+            }
+        }
         self.tracks = kept;
+        self.lost = lost;
+        if !self.lost.is_empty() {
+            // Look for the lost hand right away instead of waiting for the
+            // next regular detection.
+            self.frames_since_detect = u32::MAX - 1;
+        }
 
         // 2. If hands are missing, look for new ones.
         self.frames_since_detect = self.frames_since_detect.saturating_add(1);
@@ -151,7 +247,7 @@ impl HandTracker {
         {
             self.frames_since_detect = 0;
             // Largest palms first: the player is usually closest to the camera.
-            let mut detections = self.palm.detect(frame)?;
+            let mut detections = self.palm.detect_with(frame, levels)?;
             detections.sort_by(|a, b| (b.size.x * b.size.y).total_cmp(&(a.size.x * a.size.y)));
             for det in detections {
                 if self.tracks.len() >= self.config.max_hands {
@@ -161,7 +257,21 @@ impl HandTracker {
                 if self.tracks.iter().any(|t| t.roi.iou(&roi) > 0.3) {
                     continue;
                 }
-                let r = self.landmarks.run(frame, &roi)?;
+                let r = self.landmarks.run_with(frame, &roi, levels)?;
+                // A hand found again near where one was lost keeps its id.
+                let center = r.next_roi().center;
+                let revived = self.lost.iter().position(|l| {
+                    let p = predicted(&l.track);
+                    p.center.distance(center) < p.w.max(p.h) * 0.5
+                });
+                if let Some(i) = revived {
+                    if r.presence < keep_thr(&roi) {
+                        continue;
+                    }
+                    let l = self.lost.remove(i);
+                    self.tracks.push(follow(l.track, r));
+                    continue;
+                }
                 if !self.accept_new(&r, frame.height.max(1) as f32) {
                     continue;
                 }
@@ -172,6 +282,7 @@ impl HandTracker {
                     roi: r.next_roi(),
                     result: r,
                     age: 0,
+                    vel: Vec2::ZERO,
                 });
             }
         }
@@ -227,6 +338,33 @@ impl HandTracker {
             }
         }
         true
+    }
+
+    /// Measures the frame brightness and returns the (smoothed) correction.
+    fn update_levels(&mut self, frame: &CameraFrame) -> Levels {
+        let stats = LightStats::measure(frame);
+        let (black, gain) = if self.config.low_light_boost {
+            stats.boost(self.config.max_gain)
+        } else {
+            (0.0, 1.0)
+        };
+        // Change slowly so that the input does not flicker.
+        self.black += (black - self.black) * 0.1;
+        self.gain += (gain - self.gain) * 0.1;
+        self.light = LightInfo {
+            mean: stats.mean / 255.0,
+            gain: self.gain,
+        };
+        if self.gain <= 1.02 {
+            Levels::default()
+        } else {
+            Levels::new(self.black, self.gain)
+        }
+    }
+
+    /// Brightness of the last frame and the applied correction.
+    pub fn light(&self) -> LightInfo {
+        self.light
     }
 
     /// Backend actually in use (ONNX Runtime or tract).

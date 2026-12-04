@@ -11,6 +11,7 @@ use glam::Vec2;
 
 use crate::app::{App, InputMode};
 use crate::config::{BackendChoice, ModelChoice};
+use crate::record::RecordMode;
 
 /// Which page of the settings window is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -23,6 +24,7 @@ pub enum Tab {
     Midi,
     Strings,
     Tracking,
+    Record,
 }
 
 /// State that only the user interface needs.
@@ -32,6 +34,8 @@ pub struct UiState {
     pub midi_ports: Vec<String>,
     pub cameras: Vec<CameraInfo>,
     pub strings_file: String,
+    /// String under the mouse in the strings list (highlighted).
+    pub hovered_string: Option<u32>,
 }
 
 pub fn setup_style(ctx: &egui::Context) {
@@ -72,6 +76,7 @@ pub fn draw(app: &mut App, ctx: &egui::Context, scene: &Scene) {
         draw_status(app, ctx);
     }
     draw_hints(app, ctx);
+    draw_recording(app, ctx);
     if app.show_settings {
         draw_settings(app, ctx);
     }
@@ -164,6 +169,24 @@ fn draw_status(app: &App, ctx: &egui::Context) {
                         "Tracking: {} · {:.0} fps · {:.1} ms",
                         status.backend, status.tracking_fps, status.inference_ms
                     ));
+                    let dark = status.light > 0.0 && status.light < 0.22;
+                    let text = format!(
+                        "Light: {:.0}%{}",
+                        status.light * 100.0,
+                        if status.light_gain > 1.05 {
+                            format!(" · brightened ×{:.1}", status.light_gain)
+                        } else {
+                            String::new()
+                        }
+                    );
+                    if dark {
+                        ui.small(
+                            RichText::new(format!("{text} · more light helps tracking"))
+                                .color(Color32::from_rgb(255, 200, 120)),
+                        );
+                    } else {
+                        ui.small(text);
+                    }
                 }
                 let gpu = app
                     .gfx
@@ -238,13 +261,167 @@ fn draw_hints(app: &mut App, ctx: &egui::Context) {
                 }
                 ui.label(
                     RichText::new(
-                        "Tab: settings · F: fullscreen · C: clear strings · T: theme · S: skeleton · H: status · Esc: quit",
+                        "Tab: settings · R: record · Backspace: remove newest string · Z: undo removal · C: clear · F: fullscreen · T: theme · S: skeleton · H: status · Esc: quit",
                     )
                     .small()
                     .color(Color32::from_white_alpha(120)),
                 );
             });
         });
+}
+
+fn format_time(secs: f64) -> String {
+    let s = secs as u64;
+    format!("{}:{:02}", s / 60, s % 60)
+}
+
+/// Recording indicator with a stop button in the top right corner.
+fn draw_recording(app: &mut App, ctx: &egui::Context) {
+    let Some(rec) = &app.recording else { return };
+    let now = cam_core::time::now();
+    let elapsed = rec.elapsed(now);
+    let blink = (now * 2.0).fract() < 0.6;
+    let what = match rec.mode {
+        RecordMode::Audio => "sound",
+        RecordMode::Video => "video",
+    };
+    let dropped = rec.dropped_frames();
+    let offset = if app.show_settings { -410.0 } else { -12.0 };
+    let mut stop = false;
+    egui::Area::new(egui::Id::unique("recording"))
+        .anchor(Align2::RIGHT_TOP, egui::vec2(offset, 12.0))
+        .show(ctx, |ui| {
+            panel_frame().show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let dot = if blink { "●" } else { "○" };
+                    ui.label(
+                        RichText::new(format!("{dot} REC {} · {what}", format_time(elapsed)))
+                            .color(Color32::from_rgb(255, 80, 80))
+                            .strong(),
+                    );
+                    if ui.button("Stop").clicked() {
+                        stop = true;
+                    }
+                });
+                if dropped > 0 {
+                    ui.small(format!("{dropped} frames repeated (encoder busy)"));
+                }
+            });
+        });
+    if stop {
+        app.stop_recording();
+    }
+}
+
+fn record_tab(app: &mut App, ui: &mut egui::Ui) {
+    let recording = app.recording.is_some();
+    ui.add_enabled_ui(!recording, |ui| {
+        ui.radio_value(
+            &mut app.config.record.mode,
+            RecordMode::Audio,
+            RecordMode::Audio.label(),
+        );
+        ui.radio_value(
+            &mut app.config.record.mode,
+            RecordMode::Video,
+            RecordMode::Video.label(),
+        );
+    });
+    ui.horizontal(|ui| {
+        if recording {
+            let t = app
+                .recording
+                .as_ref()
+                .map(|r| r.elapsed(cam_core::time::now()))
+                .unwrap_or(0.0);
+            if ui
+                .button(RichText::new(format!("■ Stop ({})", format_time(t))).size(16.0))
+                .clicked()
+            {
+                app.stop_recording();
+            }
+        } else if ui
+            .button(
+                RichText::new("● Start recording")
+                    .size(16.0)
+                    .color(Color32::from_rgb(255, 90, 90)),
+            )
+            .clicked()
+        {
+            app.start_recording();
+        }
+        ui.small("or press R");
+    });
+    if app.audio.is_none() {
+        ui.small(
+            RichText::new("The built-in sound is off: videos are recorded without sound, sound recording is not possible.")
+                .color(Color32::from_rgb(255, 200, 120)),
+        );
+    }
+    ui.separator();
+    let cfg = &mut app.config.record;
+    ui.horizontal(|ui| {
+        ui.label("Folder");
+        let hint = crate::record::default_folder().display().to_string();
+        ui.add(egui::TextEdit::singleline(&mut cfg.folder).hint_text(hint));
+    });
+    let folder = cfg.folder();
+    ui.horizontal(|ui| {
+        if ui.button("Open folder").clicked() {
+            let _ = std::fs::create_dir_all(&folder);
+            crate::record::open_folder(&folder);
+        }
+        if let Some(p) = &app.last_recording {
+            ui.small(format!(
+                "Last: {}",
+                p.file_name()
+                    .map(|n| n.to_string_lossy())
+                    .unwrap_or_default()
+            ));
+        }
+    });
+    ui.separator();
+    ui.label(RichText::new("Video").strong());
+    let cfg = &mut app.config.record;
+    ui.add_enabled_ui(!recording, |ui| {
+        egui::ComboBox::from_label("Frame rate")
+            .selected_text(format!("{} fps", cfg.fps))
+            .show_ui(ui, |ui| {
+                for f in [24, 30, 60] {
+                    ui.selectable_value(&mut cfg.fps, f, format!("{f} fps"));
+                }
+            });
+        egui::ComboBox::from_label("Size")
+            .selected_text(match cfg.max_height {
+                0 => "Window size".to_string(),
+                h => format!("up to {h} p"),
+            })
+            .show_ui(ui, |ui| {
+                for h in [720, 1080, 1440, 0] {
+                    let label = if h == 0 {
+                        "Window size".to_string()
+                    } else {
+                        format!("up to {h} p")
+                    };
+                    ui.selectable_value(&mut cfg.max_height, h, label);
+                }
+            });
+        ui.checkbox(
+            &mut cfg.include_overlays,
+            "Include note names, status panel and settings",
+        );
+        ui.checkbox(&mut cfg.keep_wav, "Also keep the sound as a WAV file");
+    });
+    match crate::record::find_ffmpeg() {
+        Some(p) => ui.small(format!("Video encoder: {}", p.display())),
+        None => ui.small(
+            RichText::new(
+                "Video recording needs ffmpeg: on macOS brew install ffmpeg, on Linux sudo apt install ffmpeg.",
+            )
+            .color(Color32::from_rgb(255, 200, 120)),
+        ),
+    };
+    ui.small("Sound is recorded straight from the built-in synthesizer as 32-bit WAV. MIDI output is not part of the recording.");
 }
 
 fn draw_settings(app: &mut App, ctx: &egui::Context) {
@@ -265,6 +442,7 @@ fn draw_settings(app: &mut App, ctx: &egui::Context) {
                 ui.selectable_value(tab, Tab::Midi, "MIDI");
                 ui.selectable_value(tab, Tab::Strings, "Strings");
                 ui.selectable_value(tab, Tab::Tracking, "Tracking");
+                ui.selectable_value(tab, Tab::Record, "Record");
             });
             ui.separator();
             match app.ui.tab {
@@ -275,6 +453,7 @@ fn draw_settings(app: &mut App, ctx: &egui::Context) {
                 Tab::Midi => midi_tab(app, ui),
                 Tab::Strings => strings_tab(app, ui),
                 Tab::Tracking => tracking_tab(app, ui),
+                Tab::Record => record_tab(app, ui),
             }
         });
     if !open {
@@ -489,6 +668,14 @@ fn playing_tab(app: &mut App, ui: &mut egui::Ui) {
     ui.add(egui::Slider::new(&mut c.pluck.refractory, 0.0..=0.4).text("Refractory time (s)"));
     ui.separator();
     ui.label(RichText::new("Strings").strong());
+    ui.checkbox(&mut c.lock_strings, "Lock string ends (no moving)")
+        .on_hover_text("Ends can no longer be grabbed. Removing still works.");
+    ui.add(egui::Slider::new(&mut c.grab_hold, 0.0..=1.0).text("Hold pinch on an end to grab (s)"))
+        .on_hover_text("Longer = ends move less easily by accident");
+    ui.add(
+        egui::Slider::new(&mut c.grab_max_speed, 0.5..=10.0)
+            .text("Grab only below hand speed (hand sizes/s)"),
+    );
     ui.checkbox(&mut c.damping, "Resting open hand damps the string");
     ui.add(egui::Slider::new(&mut c.delete_hold, 0.2..=3.0).text("Hold fist to delete (s)"));
     ui.add(egui::Slider::new(&mut c.min_length, 0.02..=0.4).text("Shortest string"));
@@ -641,23 +828,45 @@ fn strings_tab(app: &mut App, ui: &mut egui::Ui) {
     let strings = app.instrument.strings().clone();
     ui.label(format!("{} strings", strings.strings.len()));
     let mut remove = None;
+    let mut hovered = None;
     egui::Grid::new("strings").striped(true).show(ui, |ui| {
         for s in &strings.strings {
             ui.label(s.note.name());
             ui.label(format!("{:.0} Hz", s.note.freq()));
             ui.label(format!("length {:.2}", s.length()));
-            if ui.small_button("Remove").clicked() {
+            let b = ui.small_button("Remove");
+            if b.hovered() {
+                hovered = Some(s.id);
+            }
+            if b.clicked() {
                 remove = Some(s.id);
             }
             ui.end_row();
         }
     });
+    app.ui.hovered_string = hovered;
     if let Some(id) = remove {
-        let mut set = strings.clone();
-        set.remove(id);
-        let ev = app.instrument.set_strings(set);
+        let ev = app.instrument.remove(id);
         app.apply_events(ev);
     }
+    ui.horizontal(|ui| {
+        let n = app.instrument.removed_count();
+        if ui
+            .add_enabled(n > 0, egui::Button::new(format!("Undo removal ({n})")))
+            .clicked()
+        {
+            app.undo_remove();
+        }
+        if ui
+            .add_enabled(
+                !strings.strings.is_empty(),
+                egui::Button::new("Remove newest"),
+            )
+            .clicked()
+        {
+            app.remove_newest();
+        }
+    });
     ui.separator();
     if app.ui.strings_file.is_empty() {
         app.ui.strings_file = crate::app::strings_path()
@@ -690,8 +899,11 @@ fn strings_tab(app: &mut App, ui: &mut egui::Ui) {
             app.clear_strings();
         }
     });
-    ui.small("Strings are saved automatically on exit and restored on the next start.");
-    ui.small("Holding a fist on a string deletes it. Pinching an end moves it.");
+    ui.small("Strings are saved automatically and restored on the next start.");
+    ui.small(
+        "Remove a string with a gesture: hold a fist on it, pull one end out of the picture, \
+         or push both ends together. Pinch an end and hold still briefly to move it.",
+    );
 }
 
 fn tracking_tab(app: &mut App, ui: &mut egui::Ui) {
@@ -776,12 +988,17 @@ fn tracking_tab(app: &mut App, ui: &mut egui::Ui) {
         egui::Slider::new(&mut cfg.tracking.smoothing_beta, 0.0..=40.0)
             .text("Response to fast motion"),
     );
+    ui.checkbox(
+        &mut app.config.tracking.low_light_boost,
+        "Brighten dark camera images for tracking",
+    );
     app.smoother.params.min_cutoff = app.config.tracking.smoothing_min_cutoff;
     app.smoother.params.beta = app.config.tracking.smoothing_beta;
     let restart = app.config.camera != before.camera
         || app.config.tracking.players != before.tracking.players
         || app.config.tracking.model != before.tracking.model
-        || app.config.tracking.backend != before.tracking.backend;
+        || app.config.tracking.backend != before.tracking.backend
+        || app.config.tracking.low_light_boost != before.tracking.low_light_boost;
     if restart && matches!(app.mode, InputMode::Camera | InputMode::Image(_)) {
         app.start_input();
     }

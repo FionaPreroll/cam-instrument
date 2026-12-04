@@ -39,6 +39,7 @@ impl Gesture {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct GestureConfig {
     /// Pinch starts below this distance (in hand sizes).
     pub pinch_on: f32,
@@ -46,6 +47,10 @@ pub struct GestureConfig {
     pub pinch_off: f32,
     /// A gesture must be stable for this many frames before it counts.
     pub stable_frames: u32,
+    /// A pinch only starts when the fingertips meet. With the thumb resting
+    /// against the side of the index finger (as when holding a pick while
+    /// strumming), the fingertips are close too, but that is not a pinch.
+    pub tip_to_tip: bool,
 }
 
 impl Default for GestureConfig {
@@ -54,6 +59,7 @@ impl Default for GestureConfig {
             pinch_on: 0.30,
             pinch_off: 0.48,
             stable_frames: 2,
+            tip_to_tip: true,
         }
     }
 }
@@ -77,15 +83,22 @@ pub struct HandState {
     /// Extended fingers (thumb to pinky).
     pub extended: [bool; 5],
     pub palm_center: Vec2,
+    /// Seconds since the pinch started (0 without a pinch).
+    pub pinch_age: f32,
+    /// Speed of the palm in hand sizes per second (smoothed).
+    pub speed: f32,
 }
 
 #[derive(Debug, Default, Clone)]
 struct Track {
     pinching: bool,
     pinch_counter: u32,
+    pinch_since: f64,
     stable: Gesture,
     candidate: Gesture,
     candidate_frames: u32,
+    last_palm: Option<(Vec2, f64)>,
+    speed: f32,
 }
 
 /// Tracks gestures per hand across frames.
@@ -112,7 +125,7 @@ impl GestureRecognizer {
             .iter()
             .map(|hand| {
                 let t = self.tracks.entry(hand.id).or_default();
-                analyze(hand, t, &cfg)
+                analyze(hand, t, &cfg, frame.ts)
             })
             .collect()
     }
@@ -172,14 +185,34 @@ fn classify(hand: &Hand, extended: &[bool; 5]) -> Gesture {
     Gesture::None
 }
 
-fn analyze(hand: &Hand, t: &mut Track, cfg: &GestureConfig) -> HandState {
+/// Do the thumb and index fingertips meet, rather than the thumb tip
+/// resting against the side of the index finger?
+fn tips_meet(hand: &Hand) -> bool {
+    let thumb = hand.p(lm::THUMB_TIP);
+    let to_tip = thumb.distance(hand.p(lm::INDEX_TIP));
+    let to_side = thumb
+        .distance(hand.p(lm::INDEX_DIP))
+        .min(thumb.distance(hand.p(lm::INDEX_PIP)));
+    to_tip < to_side
+}
+
+fn analyze(hand: &Hand, t: &mut Track, cfg: &GestureConfig, ts: f64) -> HandState {
     let size = hand.size();
+    let palm = hand.palm_center();
+    if let Some((p, t0)) = t.last_palm {
+        let dt = (ts - t0) as f32;
+        if dt > 1e-4 && dt < 0.25 {
+            let inst = p.distance(palm) / dt / size;
+            t.speed = t.speed * 0.5 + inst * 0.5;
+        }
+    }
+    t.last_palm = Some((palm, ts));
     let pinch_distance = hand.p(lm::THUMB_TIP).distance(hand.p(lm::INDEX_TIP)) / size;
     // In a fist the thumb and index finger are also close together,
     // but the index finger is fully curled. A pinch needs a
     // half-extended index finger.
     let index_reach = hand.p(lm::WRIST).distance(hand.p(lm::INDEX_TIP)) / size;
-    let pinch_possible = index_reach > 0.9;
+    let pinch_possible = index_reach > 0.9 && (!cfg.tip_to_tip || tips_meet(hand));
 
     // Pinch with hysteresis and a minimum duration.
     let was = t.pinching;
@@ -193,6 +226,7 @@ fn analyze(hand: &Hand, t: &mut Track, cfg: &GestureConfig) -> HandState {
         t.pinch_counter += 1;
         if t.pinch_counter >= cfg.stable_frames {
             t.pinching = true;
+            t.pinch_since = ts;
         }
     } else {
         t.pinch_counter = 0;
@@ -242,7 +276,13 @@ fn analyze(hand: &Hand, t: &mut Track, cfg: &GestureConfig) -> HandState {
         pinch_distance,
         size,
         extended,
-        palm_center: hand.palm_center(),
+        palm_center: palm,
+        pinch_age: if t.pinching {
+            (ts - t.pinch_since).max(0.0) as f32
+        } else {
+            0.0
+        },
+        speed: t.speed,
     }
 }
 
@@ -336,6 +376,62 @@ mod tests {
         let s = last.unwrap();
         assert!(!s.pinching);
         assert_eq!(s.gesture, Gesture::Fist);
+    }
+
+    #[test]
+    fn thumb_against_side_of_index_is_no_pinch() {
+        // Holding an imaginary pick: index finger curled, thumb tip resting
+        // on its middle joint. The fingertips are close, but do not meet.
+        let pick = |tip_to_tip: bool| {
+            let mut r = GestureRecognizer::new(GestureConfig {
+                tip_to_tip,
+                ..Default::default()
+            });
+            let mut last = None;
+            for i in 0..6 {
+                let mut h = base().with_curl([0.0, 0.55, 1.0, 1.0, 1.0]).build();
+                let side = h.p(lm::INDEX_DIP).lerp(h.p(lm::INDEX_PIP), 0.3);
+                let tip = h.p(lm::INDEX_TIP);
+                h.landmarks[lm::THUMB_TIP] = (side + (tip - side) * 0.1).extend(0.0);
+                assert!(
+                    h.p(lm::THUMB_TIP).distance(tip) / h.size() < GestureConfig::default().pinch_on,
+                    "test setup: tips are close"
+                );
+                last = Some(r.update(&frame_of(h, i as f64 / 30.0))[0]);
+            }
+            last.unwrap().pinching
+        };
+        assert!(
+            pick(false),
+            "test setup: counts as a pinch by distance alone"
+        );
+        assert!(!pick(true));
+        // Real pinch still works.
+        let s = settle(&mut GestureRecognizer::default(), base().with_pinch(1.0));
+        assert!(s.pinching);
+    }
+
+    #[test]
+    fn reports_speed_and_pinch_age() {
+        let mut r = GestureRecognizer::default();
+        let mut s = None;
+        for i in 0..10 {
+            let h = SynthHand {
+                wrist: Vec2::new(0.3 + i as f32 * 0.02, 0.8),
+                ..base().with_pinch(1.0)
+            };
+            s = Some(r.update(&frame(&[h], i as f64 / 30.0))[0]);
+        }
+        let s = s.unwrap();
+        // 0.02 per frame at 30 fps = 0.6/s, hand size 0.12 -> 5 hand sizes/s.
+        assert!((s.speed - 5.0).abs() < 0.5, "speed {}", s.speed);
+        assert!(s.pinch_age > 0.2, "pinch age {}", s.pinch_age);
+    }
+
+    fn frame_of(h: Hand, ts: f64) -> HandFrame {
+        let mut f = HandFrame::empty(ts, 4.0 / 3.0);
+        f.hands.push(h);
+        f
     }
 
     #[test]
