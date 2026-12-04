@@ -185,6 +185,6 @@ mod tests {
         let mut out = Vec::new();
         warp_to_tensor(&f, &r, 4, &mut out);
         assert!((out[(2 * 4 + 1) * 3] - 1.0).abs() < 1e-5);
-        assert!(out[(1 * 4 + 1) * 3].abs() < 1e-5);
+        assert!(out[(4 + 1) * 3].abs() < 1e-5);
     }
 }

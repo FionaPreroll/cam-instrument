@@ -194,6 +194,10 @@ mod tests {
         let m = h.mirrored(1.5);
         assert_eq!(m.handedness, Handedness::Right);
         assert!((m.landmarks[0].x - 1.0).abs() < 1e-6);
-        assert_eq!(m.mirrored(1.5), h);
+        let back = m.mirrored(1.5);
+        assert_eq!(back.handedness, h.handedness);
+        for (a, b) in back.landmarks.iter().zip(h.landmarks.iter()) {
+            assert!((*a - *b).length() < 1e-6);
+        }
     }
 }

@@ -1,0 +1,12 @@
+[package]
+name = "cam-gesture"
+description = "Gestenerkennung (Pinch, Faust, offene Hand, ...) aus Hand-Landmarks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+cam-core.workspace = true
+glam.workspace = true
+serde.workspace = true

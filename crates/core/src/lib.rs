@@ -14,3 +14,4 @@ pub use glam::{Vec2, Vec3};
 pub use hand::*;
 pub mod frame;
 pub use frame::CameraFrame;
+pub mod synth;
