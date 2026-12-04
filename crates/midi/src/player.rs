@@ -182,7 +182,7 @@ impl<S: MidiSink> MidiPlayer<S> {
 
     /// Alle Noten aus (z. B. beim Beenden).
     pub fn all_notes_off(&mut self) {
-        let all: Vec<Active> = self.active.drain(..).collect();
+        let all: Vec<Active> = std::mem::take(&mut self.active);
         for a in &all {
             self.sink.send(&[0x80 | a.channel, a.note, 0]);
         }

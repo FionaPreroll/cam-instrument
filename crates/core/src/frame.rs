@@ -33,7 +33,7 @@ impl CameraFrame {
     /// Aus einem RGB8-Puffer.
     pub fn from_rgb(width: u32, height: u32, rgb: &[u8], ts: f64, seq: u64) -> Self {
         let mut rgba = Vec::with_capacity((width * height * 4) as usize);
-        for px in rgb.chunks_exact(3) {
+        for px in rgb.as_chunks::<3>().0 {
             rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
         }
         CameraFrame {
