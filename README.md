@@ -47,7 +47,13 @@ scripts/macos-bundle.sh
 open target/release/cam-instrument.app
 ```
 
-The script bundles an installed ONNX Runtime into the app. CI also builds the app bundle as a downloadable artifact.
+The script bundles an installed ONNX Runtime into the app.
+
+CI also builds the app as a downloadable artifact (`cam-instrument-macos-app`, which contains `cam-instrument-macos.zip`). That build does not include ONNX Runtime; install it with `brew install onnxruntime` and the app finds it in `/opt/homebrew/lib` (or set `ORT_DYLIB_PATH`). The status panel then shows "ONNX Runtime" instead of "tract". The CI app is only ad-hoc signed, so macOS blocks it after download. Unzip it and run this once, or open it with right-click and "Open":
+
+```sh
+xattr -dr com.apple.quarantine cam-instrument.app
+```
 
 ### Linux
 

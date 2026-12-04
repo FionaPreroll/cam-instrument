@@ -47,10 +47,15 @@ jobs:
 
       - name: Package macOS app
         if: runner.os == 'macOS'
-        run: scripts/macos-bundle.sh --no-build
+        run: |
+          scripts/macos-bundle.sh --no-build
+          # upload-artifact drops file permissions, so ship the bundle as a zip
+          # (ditto keeps the executable bit, symlinks and the code signature).
+          ditto -c -k --keepParent target/release/cam-instrument.app target/release/cam-instrument-macos.zip
 
       - uses: actions/upload-artifact@v4
         if: runner.os == 'macOS'
         with:
           name: cam-instrument-macos-app
-          path: target/release/cam-instrument.app
+          path: target/release/cam-instrument-macos.zip
+          compression-level: 0
