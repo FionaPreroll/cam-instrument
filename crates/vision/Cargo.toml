@@ -1,0 +1,28 @@
+[package]
+name = "cam-vision"
+description = "Handtracking (MediaPipe-Hands-Modelle über tract) für cam-instrument"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+cam-core.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+glam.workspace = true
+smallvec.workspace = true
+parking_lot.workspace = true
+tract-onnx.workspace = true
+ort = { workspace = true, optional = true }
+
+[features]
+default = ["ort"]
+# ONNX Runtime als schnelles Backend, zur Laufzeit dynamisch geladen.
+# Ohne gefundene Bibliothek fällt die App automatisch auf tract zurück.
+ort = ["dep:ort"]
+
+[dev-dependencies]
+image.workspace = true
+serde.workspace = true
+serde_json.workspace = true
