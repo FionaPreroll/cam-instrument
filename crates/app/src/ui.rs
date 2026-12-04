@@ -32,7 +32,6 @@ pub struct UiState {
     pub midi_ports: Vec<String>,
     pub cameras: Vec<CameraInfo>,
     pub strings_file: String,
-    pub show_status: bool,
 }
 
 pub fn setup_style(ctx: &egui::Context) {
@@ -69,7 +68,7 @@ pub fn draw(app: &mut App, ctx: &egui::Context, scene: &Scene) {
     if let Some(view) = &view {
         draw_labels(app, ctx, scene, view);
     }
-    if app.ui.show_status {
+    if app.config.visual.show_status {
         draw_status(app, ctx);
     }
     draw_hints(app, ctx);
@@ -294,6 +293,7 @@ fn visuals_tab(app: &mut App, ui: &mut egui::Ui) {
     let v = &mut app.config.visual;
     ui.checkbox(&mut v.show_skeleton, "Hand-Skelett anzeigen");
     ui.checkbox(&mut v.show_labels, "Notennamen und Gesten anzeigen");
+    ui.checkbox(&mut v.show_status, "Statuszeile anzeigen");
     ui.checkbox(&mut v.bloom, "Bloom");
     ui.add(egui::Slider::new(&mut v.particles, 0.0..=3.0).text("Partikelmenge"));
     let mut mirror = app.config.camera.mirror;

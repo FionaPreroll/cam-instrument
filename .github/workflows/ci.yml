@@ -44,3 +44,13 @@ jobs:
 
       - name: Release-Build
         run: cargo build --release --workspace
+
+      - name: macOS-App packen
+        if: runner.os == 'macOS'
+        run: scripts/macos-bundle.sh --no-build
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: cam-instrument-macos-app
+          path: target/release/cam-instrument.app

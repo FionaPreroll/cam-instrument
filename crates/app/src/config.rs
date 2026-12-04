@@ -116,6 +116,8 @@ pub struct VisualConfig {
     pub theme: String,
     pub show_skeleton: bool,
     pub show_labels: bool,
+    /// Statuszeile oben links.
+    pub show_status: bool,
     pub bloom: bool,
     pub particles: f32,
 }
@@ -126,6 +128,7 @@ impl Default for VisualConfig {
             theme: "Neon".into(),
             show_skeleton: true,
             show_labels: true,
+            show_status: true,
             bloom: true,
             particles: 1.0,
         }

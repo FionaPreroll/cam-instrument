@@ -128,10 +128,7 @@ impl App {
             pending_bursts: Vec::new(),
             pending_sparkles: Vec::new(),
             show_settings: false,
-            ui: ui::UiState {
-                show_status: true,
-                ..Default::default()
-            },
+            ui: ui::UiState::default(),
             thumbs_up_since: None,
             thumbs_toggled: false,
             fps: 0.0,
@@ -687,7 +684,7 @@ impl App {
                     self.notify("Alle Saiten entfernt");
                 }
                 "s" | "S" => self.config.visual.show_skeleton = !self.config.visual.show_skeleton,
-                "h" | "H" => self.ui.show_status = !self.ui.show_status,
+                "h" | "H" => self.config.visual.show_status = !self.config.visual.show_status,
                 "t" | "T" => {
                     let next = self.themes.next_name(&self.config.visual.theme);
                     self.notify(format!("Farbschema: {next}"));
