@@ -34,7 +34,7 @@ done
 if [[ -n "$ort" ]]; then
     # Resolve symlinks so that the real library is copied.
     cp -L "$ort" "$app/Contents/Frameworks/libonnxruntime.dylib"
-    echo "ONNX Runtime eingepackt: $ort"
+    echo "Bundled ONNX Runtime: $ort"
 else
     echo "Note: no ONNX Runtime found, the app will use tract (slower)."
     echo "      Run 'brew install onnxruntime' and this script again to bundle it."
@@ -42,4 +42,4 @@ fi
 
 # Ad-hoc signature so that macOS associates the camera permission with the app.
 codesign --force --deep --sign - "$app"
-echo "Fertig: $app"
+echo "Done: $app"
