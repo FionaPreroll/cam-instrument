@@ -20,7 +20,11 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  ORT_VERSION: "1.23.1"
+  ORT_VERSION: "1.23.2"
+  # ONNX Runtime comes from Microsoft's NuGet package, which carries the
+  # native libraries for all platforms (the macOS archives on the GitHub
+  # release page are no longer downloadable).
+  ORT_NUPKG: https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.23.2/microsoft.ml.onnxruntime.1.23.2.nupkg
 
 jobs:
   macos:
@@ -38,26 +42,11 @@ jobs:
       - name: Download ONNX Runtime
         run: |
           set -euo pipefail
-          # The archive name differs between releases (arm64 or universal2).
-          # The workflow token cannot list another repository's release
-          # assets, so try the known names.
-          base="https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}"
-          found=""
-          for arch in arm64 universal2; do
-            file="onnxruntime-osx-${arch}-${ORT_VERSION}.tgz"
-            if curl -fsSL -o ort.tgz "${base}/${file}"; then
-              found="$file"
-              break
-            fi
-            echo "not available: ${file}"
-          done
-          if [[ -n "$found" ]]; then
-            tar xzf ort.tgz
-            lib=$(find "$PWD/${found%.tgz}" -name 'libonnxruntime*.dylib' | sort | head -1)
-            echo "Using $lib"
-            echo "ORT_DYLIB_PATH=$lib" >> "$GITHUB_ENV"
+          if curl -fsSL -o ort.nupkg "$ORT_NUPKG"; then
+            unzip -q -o ort.nupkg runtimes/osx-arm64/native/libonnxruntime.dylib -d ort
+            echo "ORT_DYLIB_PATH=$PWD/ort/runtimes/osx-arm64/native/libonnxruntime.dylib" >> "$GITHUB_ENV"
           else
-            echo "::warning::ONNX Runtime ${ORT_VERSION} for macOS could not be downloaded; the app falls back to tract."
+            echo "::warning::ONNX Runtime ${ORT_VERSION} could not be downloaded; the app falls back to tract."
           fi
 
       - name: Build and package
@@ -98,11 +87,10 @@ jobs:
           dir=cam-instrument-linux-x86_64
           mkdir -p "$dir"
           cp target/release/cam-instrument README.md NOTICE.md "$dir/"
-          name="onnxruntime-linux-x64-${ORT_VERSION}"
-          if curl -fsSL -o ort.tgz "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${name}.tgz"; then
-            tar xzf ort.tgz
+          if curl -fsSL -o ort.nupkg "$ORT_NUPKG"; then
+            unzip -q -o ort.nupkg runtimes/linux-x64/native/libonnxruntime.so -d ort
             # The app looks for libonnxruntime.so.1 next to its executable.
-            cp -L "${name}/lib/libonnxruntime.so.${ORT_VERSION}" "$dir/libonnxruntime.so.1"
+            cp ort/runtimes/linux-x64/native/libonnxruntime.so "$dir/libonnxruntime.so.1"
           else
             echo "::warning::ONNX Runtime ${ORT_VERSION} could not be downloaded; the binary falls back to tract."
           fi
