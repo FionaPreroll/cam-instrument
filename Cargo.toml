@@ -1,0 +1,58 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/vision", "crates/gesture", "crates/instrument", "crates/audio", "crates/midi", "crates/render", "crates/capture", "crates/app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+cam-core = { path = "crates/core" }
+cam-capture = { path = "crates/capture" }
+cam-vision = { path = "crates/vision" }
+cam-gesture = { path = "crates/gesture" }
+cam-instrument = { path = "crates/instrument" }
+cam-audio = { path = "crates/audio" }
+cam-midi = { path = "crates/midi" }
+cam-render = { path = "crates/render" }
+
+anyhow = "1.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+glam = { version = "0.34", features = ["serde", "bytemuck"] }
+smallvec = { version = "1.16", features = ["serde"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "1.2"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+tract-onnx = "0.23"
+ort = { version = "=2.0.0-rc.13", default-features = false, features = ["std", "load-dynamic", "coreml", "xnnpack", "api-20"] }
+nokhwa = { version = "0.10", features = ["input-native"] }
+cpal = "0.18"
+midir = "0.11"
+rtrb = "0.4"
+wgpu = "30"
+winit = "0.30.13"
+egui = { version = "0.38", features = ["default_fonts"] }
+egui-wgpu = { version = "0.38", features = ["winit"] }
+egui-winit = "0.38"
+bytemuck = { version = "1.25", features = ["derive"] }
+pollster = "1.0"
+crossbeam-channel = "0.5"
+parking_lot = "0.13"
+directories = "6.0"
+notify = "9.0"
+clap = { version = "4.6", features = ["derive"] }
+fastrand = "2"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+debug = 1
+lto = "thin"

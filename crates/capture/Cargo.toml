@@ -1,0 +1,15 @@
+[package]
+name = "cam-capture"
+description = "Camera input (nokhwa) and fallback sources for cam-instrument"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+cam-core.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+nokhwa.workspace = true
+parking_lot.workspace = true
+image.workspace = true

@@ -1,0 +1,4 @@
+/target
+*.wav
+/recordings/*.local.jsonl
+.DS_Store

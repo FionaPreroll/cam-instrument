@@ -1,0 +1,37 @@
+name = "Campfire"
+
+[background]
+color = "#0c0602"
+tint = "#5c2a08"
+tint_amount = 0.5
+brightness = 0.55
+desaturate = 0.6
+vignette = 0.65
+
+[strings]
+colors = ["#ffb347", "#ff8c1a", "#ff5a1f", "#ffd27a"]
+width = 0.003
+glow = 0.0120
+intensity = 1.30
+
+[skeleton]
+left = "#ffd27a"
+right = "#ff7a3d"
+pinch = "#fff3d6"
+joint_radius = 0.0055
+bone_width = 0.0016
+glow = 0.012
+intensity = 1.3
+
+[particles]
+colors = ["#fff1c1", "#ffb347", "#ff4d1a"]
+lifetime = 1.4
+gravity = -0.25
+amount = 1.1
+size = 0.004
+
+[bloom]
+threshold = 0.9
+knee = 0.5
+intensity = 1.0
+radius = 1.0

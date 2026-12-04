@@ -1,0 +1,37 @@
+name = "Neon"
+
+[background]
+color = "#05020f"
+tint = "#2a0a5c"
+tint_amount = 0.35
+brightness = 0.45
+desaturate = 0.85
+vignette = 0.5
+
+[strings]
+colors = ["#00f0ff", "#7a5cff", "#ff00e5", "#ffe600"]
+width = 0.0028
+glow = 0.0132
+intensity = 1.60
+
+[skeleton]
+left = "#38ffb0"
+right = "#ff6a3d"
+pinch = "#ffffff"
+joint_radius = 0.0055
+bone_width = 0.0016
+glow = 0.014
+intensity = 1.6
+
+[particles]
+colors = ["#ffffff", "#00f0ff", "#ff00e5"]
+lifetime = 1.1
+gravity = 0.35
+amount = 1.0
+size = 0.0045
+
+[bloom]
+threshold = 0.9
+knee = 0.5
+intensity = 1.1
+radius = 1.0
