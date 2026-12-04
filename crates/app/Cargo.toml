@@ -1,0 +1,37 @@
+[package]
+name = "cam-app"
+description = "cam-instrument: Saiten in die Luft spannen und per Handtracking spielen"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "cam-instrument"
+path = "src/main.rs"
+
+[dependencies]
+cam-core.workspace = true
+cam-capture.workspace = true
+cam-vision.workspace = true
+cam-gesture.workspace = true
+cam-instrument.workspace = true
+cam-audio.workspace = true
+cam-midi.workspace = true
+cam-render.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+glam.workspace = true
+serde.workspace = true
+toml.workspace = true
+wgpu.workspace = true
+winit.workspace = true
+egui.workspace = true
+egui-wgpu.workspace = true
+egui-winit.workspace = true
+pollster.workspace = true
+crossbeam-channel.workspace = true
+directories.workspace = true
+notify.workspace = true
+clap.workspace = true

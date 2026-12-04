@@ -184,7 +184,8 @@ fn analyze(hand: &Hand, t: &mut Track, cfg: &GestureConfig) -> HandState {
     // Pinch mit Hysterese und Mindestdauer.
     let was = t.pinching;
     if t.pinching {
-        if pinch_distance > cfg.pinch_off {
+        // Endet auch, wenn sich der Zeigefinger ganz einrollt (Faust).
+        if pinch_distance > cfg.pinch_off || index_reach < 0.75 {
             t.pinching = false;
             t.pinch_counter = 0;
         }
@@ -317,6 +318,24 @@ mod tests {
         }
         assert_eq!(started, 1);
         assert_eq!(released, 1);
+    }
+
+    #[test]
+    fn closing_to_fist_ends_pinch() {
+        let mut r = GestureRecognizer::default();
+        // Pinch, dann rollen sich alle Finger zur Faust ein.
+        let mut last = None;
+        for i in 0..20 {
+            let k = (i as f32 / 10.0).min(1.0);
+            let h = SynthHand {
+                pinch: 1.0 - k,
+                ..base().with_curl([k; 5])
+            };
+            last = Some(r.update(&frame(&[h], i as f64 / 30.0))[0]);
+        }
+        let s = last.unwrap();
+        assert!(!s.pinching);
+        assert_eq!(s.gesture, Gesture::Fist);
     }
 
     #[test]
