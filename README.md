@@ -1,5 +1,8 @@
 # cam-instrument
 
+[![CI](https://github.com/FionaPreroll/cam-instrument/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/FionaPreroll/cam-instrument/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/FionaPreroll/cam-instrument/graph/badge.svg?branch=main)](https://codecov.io/gh/FionaPreroll/cam-instrument)
+
 A string instrument in Rust for macOS and Linux: stretch strings in mid-air with both hands, where they then float in the camera image, and pluck them with your fingers. How hard you pluck sets loudness and timbre, as on an acoustic guitar. The sound comes from a built-in string synthesizer and, if you like, goes out via MIDI to Bitwig, FL Studio or any other DAW.
 
 ![Demo with the Aurora theme](docs/preview.png)
@@ -161,10 +164,13 @@ In the settings under Visuals all colors, bloom, particles and the camera backgr
 
 ```sh
 cargo test --workspace                              # all tests
+cargo llvm-cov --workspace --html                   # coverage report (needs cargo-llvm-cov)
 cargo run --release -p cam-vision --example bench   # hand tracking speed
 cargo run -p cam-render --example snapshot          # render a scene to PNG without a window
 cargo run -p cam-audio --example demo_wav           # sound example as WAV
 ```
+
+CI measures test coverage on Linux with `cargo llvm-cov` and uploads it to [Codecov](https://codecov.io/gh/FionaPreroll/cam-instrument).
 
 | Crate | Purpose |
 | --- | --- |
